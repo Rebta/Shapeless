@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Shapeless Monochrome Mark">
+  <!--
+    Monochrome tray / symbolic icon for Shapeless.
+    Uses currentColor so KDE Plasma / themes can tint it automatically.
+    Built on a 64x64 grid for crisp legibility down to 16x16.
+  -->
+  <g fill="currentColor">
+    <!-- Upper morphing form (sharp outer corner -> fluid inner arc) -->
+    <path d="M 10 8 L 36 8 C 38.2 8 40 9.8 40 12 L 40 18 C 40 25.7 33.7 32 26 32 L 10 32 C 7.8 32 6 30.2 6 28 L 6 12 C 6 9.8 7.8 8 10 8 Z"/>
+
+    <!-- Lower mirrored morphing form -->
+    <path d="M 38 32 L 54 32 C 56.2 32 58 33.8 58 36 L 58 52 C 58 54.2 56.2 56 54 56 L 28 56 C 25.8 56 24 54.2 24 52 L 24 46 C 24 38.3 30.3 32 38 32 Z"/>
+
+    <!-- Top-right organic pill module -->
+    <circle cx="51" cy="15" r="7"/>
+
+    <!-- Bottom-left crisp square module (outline) -->
+    <rect x="7.5" y="43.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="3"/>
+  </g>
+</svg>
+

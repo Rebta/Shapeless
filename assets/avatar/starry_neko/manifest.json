@@ -1,0 +1,40 @@
+{
+  "avatar_name": "starry_neko",
+  "canvas_size": [600, 1067],
+  "bust_clearance_y_px": 415,
+  "fps": 24,
+  "hair_loop": {
+    "mode": "shader_fallback_if_missing",
+    "frames": 24,
+    "pattern": "hair_loop/back_hair_{:02d}.png"
+  },
+  "transitions": {
+    "hub_pose": "pose3_neutral",
+    "frames_per_transition": 8,
+    "paths": {
+      "pose1_energetic": "transitions/neutral_to_pose1/{:02d}.png",
+      "pose2_headtilt":  "transitions/neutral_to_pose2/{:02d}.png",
+      "pose4_teacup":    "transitions/neutral_to_pose4/{:02d}.png",
+      "pose5_reactive":  "transitions/neutral_to_pose5/{:02d}.png"
+    }
+  },
+  "emotions": {
+    "joy":           { "pose": "pose1_energetic", "face": "p1_joy",           "mouth_set": "upright",       "fx": "sparkles" },
+    "confident":     { "pose": "pose1_energetic", "face": "p1_confident",     "mouth_set": "upright",       "fx": "sparkles" },
+    "laughing":      { "pose": "pose1_energetic", "face": "p1_laughing",      "mouth_set": "upright",       "fx": "sparkles" },
+    "hyped":         { "pose": "pose1_energetic", "face": "p1_hyped",         "mouth_set": "upright",       "fx": "sparkles" },
+    "thinking":      { "pose": "pose2_headtilt",  "face": "p2_thinking",      "mouth_set": "tilt",          "fx": null },
+    "curious":       { "pose": "pose2_headtilt",  "face": "p2_curious",       "mouth_set": "tilt",          "fx": "question_mark" },
+    "confused":      { "pose": "pose2_headtilt",  "face": "p2_confused",      "mouth_set": "tilt",          "fx": "question_mark" },
+    "unsure":        { "pose": "pose2_headtilt",  "face": "p2_unsure",        "mouth_set": "sad",           "fx": "sweatdrop" },
+    "neutral":       { "pose": "pose3_neutral",   "face": "p3_neutral",       "mouth_set": "upright",       "fx": null },
+    "assured":       { "pose": "pose3_neutral",   "face": "p3_assured",       "mouth_set": "upright",       "fx": null },
+    "sadness":       { "pose": "pose3_neutral",   "face": "p3_sadness",       "mouth_set": "sad",           "fx": null },
+    "ironic":        { "pose": "pose4_teacup",    "face": "p4_ironic",        "mouth_set": "teasip",        "fx": null, "prop": "teacup_starry" },
+    "smug":          { "pose": "pose4_teacup",    "face": "p4_smug",          "mouth_set": "smug",          "fx": null, "prop": "teacup_starry" },
+    "surprised":     { "pose": "pose5_reactive",  "face": "p5_surprised",     "mouth_set": "reactive",      "fx": "shock_lines" },
+    "flabbergasted": { "pose": "pose5_reactive",  "face": "p5_flabbergasted", "mouth_set": "flabbergasted", "fx": "shock_lines" },
+    "anger":         { "pose": "pose5_reactive",  "face": "p5_anger",         "mouth_set": "anger",         "fx": "anger_vein" }
+  }
+}
+

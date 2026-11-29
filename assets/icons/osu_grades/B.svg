@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32">
+  <defs>
+    <clipPath id="clip">
+      <rect x="1.5" y="1.5" width="61" height="29" rx="14.5" ry="14.5"/>
+    </clipPath>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="61" height="29" rx="14.5" ry="14.5" fill="url(#bg)"/>
+  <polygon points="10,1.5 34,1.5 18,30.5 -4,30.5" fill="url(#sheen)" clip-path="url(#clip)"/>
+  <rect x="1.5" y="1.5" width="61" height="29" rx="14.5" ry="14.5" fill="none" stroke="#BAE6FD" stroke-opacity="0.65" stroke-width="1.4"/>
+  <path d="M 27.2 23.4 L 27.2 8.6 L 33.2 8.6 C 35.8 8.6 37.3 9.9 37.3 12.1 C 37.3 14.1 35.8 15.5 33.2 15.5 L 27.2 15.5 M 27.2 15.5 L 33.8 15.5 C 36.5 15.5 38.0 17.0 38.0 19.5 C 38.0 22.0 36.5 23.4 33.8 23.4 L 27.2 23.4" fill="none" stroke="#0F172A" stroke-opacity="0.32" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0, 1.1)"/>
+  <path d="M 27.2 23.4 L 27.2 8.6 L 33.2 8.6 C 35.8 8.6 37.3 9.9 37.3 12.1 C 37.3 14.1 35.8 15.5 33.2 15.5 L 27.2 15.5 M 27.2 15.5 L 33.8 15.5 C 36.5 15.5 38.0 17.0 38.0 19.5 C 38.0 22.0 36.5 23.4 33.8 23.4 L 27.2 23.4" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,43 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Release & build outputs
+dist/
+build/
+kwin_plugin/build/
+packaging/arch/pkg/
+packaging/arch/src/
+*.pkg.tar.zst
+*.tar.zst
+*.tar.gz
+*.zip
+*.shapeless-widget
+*.shapeless-theme
+*.shapeless-theme-pack
+
+# Compiled native binaries (rebuilt per host)
+*.so
+*.o
+*.a
+
+# Internal dev planning & heavy binary design exports (kept locally)
+design/
+docs/work-orders/
+docs/00-project-audit-and-risks.md
+
+# Local secrets, logs, & runtime state
+.env
+*.log
+*.sqlite
+*.db
+.DS_Store
+Thumbs.db
+

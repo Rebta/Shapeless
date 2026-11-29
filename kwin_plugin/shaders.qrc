@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/effects/shapeless_glass">
+        <file>shaders/kawase.vert</file>
+        <file>shaders/kawase.frag</file>
+        <file>shaders/shapeless_glass.vert</file>
+        <file>shaders/shapeless_glass.frag</file>
+    </qresource>
+</RCC>
+

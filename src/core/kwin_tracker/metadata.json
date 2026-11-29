@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Smart Widget System"
+            }
+        ],
+        "Description": "Broadcasts active window rectangles and fullscreen state to org.smartwidgets.WindowTracker on KDE Plasma 6 Wayland.",
+        "Id": "smart-widgets-window-tracker",
+        "License": "MIT",
+        "Name": "Smart Widgets Window Tracker",
+        "Version": "1.0.0"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
+

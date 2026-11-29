@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = kwin
+
+[Action]
+Description = Rebuilding Shapeless Liquid Glass KWin 6 compositor plugin for new KWin ABI...
+When = PostTransaction
+Exec = @PROJECT_ROOT@/scripts/install_kwin_glass_plugin.sh --pacman-hook
+

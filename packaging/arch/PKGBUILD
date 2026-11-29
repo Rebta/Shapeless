@@ -1,0 +1,80 @@
+# Maintainer: Shapeless Contributors
+pkgname=shapeless
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Liquid Glass & Neumorphic Desktop Widget Platform for KDE Plasma 6 (Wayland)"
+arch=('x86_64')
+url="https://github.com/Rebta/Shapeless"
+license=('MIT')
+depends=(
+    'python>=3.11'
+    'qt6-base'
+    'qt6-declarative'
+    'qt6-multimedia'
+    'layer-shell-qt'
+    'kwindowsystem'
+    'kconfig'
+)
+makedepends=(
+    'cmake'
+    'ninja'
+    'gcc'
+    'extra-cmake-modules'
+    'kwin'
+    'qt6-shadertools'
+    'python-pip'
+)
+optdepends=(
+    'llama.cpp: Local AI Companion inference server'
+    'pipewire-pulse: Audio device switching and Discord virtual mic routing'
+    'chromium: Browser extension bridge for YouTube Music and Gmail'
+)
+source=()
+sha256sums=()
+
+build() {
+    cd "${startdir}/../.."
+    # Build Wayland LayerShell C++ bridge
+    if [[ -f src/core/ui/wayland_bridge.cpp ]]; then
+        g++ -O2 -shared -fPIC src/core/ui/wayland_bridge.cpp \
+            -o src/core/ui/libsmart_wayland_bridge.so \
+            $(pkg-config --cflags --libs Qt6Gui Qt6WaylandClient LayerShellQtInterface 2>/dev/null || true) || true
+    fi
+    # Build KWin 6 Liquid Glass plugin
+    cmake -S kwin_plugin -B "${srcdir}/kwin_build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build "${srcdir}/kwin_build" -j"$(nproc)"
+}
+
+package() {
+    cd "${startdir}/../.."
+    install -dm755 "${pkgdir}/opt/shapeless"
+    cp -a src config assets extensions kwin_plugin scripts pyproject.toml README.md "${pkgdir}/opt/shapeless/"
+    find "${pkgdir}/opt/shapeless" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+
+    # Install KWin 6 Liquid Glass plugin
+    install -Dm755 "${srcdir}/kwin_build/bin/kwin/effects/plugins/shapeless_glass.so" \
+        "${pkgdir}/usr/lib/qt6/plugins/kwin/effects/plugins/shapeless_glass.so"
+
+    # Install pacman hook to auto-rebuild KWin glass plugin on kwin ABI upgrades
+    sed "s|@PROJECT_ROOT@|/opt/shapeless|g" kwin_plugin/90-shapeless-kwin-glass.hook.in > "${srcdir}/90-shapeless-kwin-glass.hook"
+    install -Dm644 "${srcdir}/90-shapeless-kwin-glass.hook" \
+        "${pkgdir}/etc/pacman.d/hooks/90-shapeless-kwin-glass.hook"
+
+    # Install desktop entry and launcher wrappers
+    install -Dm644 packaging/shapeless.desktop "${pkgdir}/usr/share/applications/shapeless.desktop"
+    install -Dm644 assets/branding/shapeless_logo.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/shapeless.svg"
+    install -dm755 "${pkgdir}/usr/bin"
+    cat > "${pkgdir}/usr/bin/shapeless" <<'EOF'
+#!/usr/bin/env bash
+exec /opt/shapeless/scripts/launch_smart_widgets.sh "$@"
+EOF
+    chmod 755 "${pkgdir}/usr/bin/shapeless"
+    cat > "${pkgdir}/usr/bin/shapeless-cli" <<'EOF'
+#!/usr/bin/env bash
+exec /opt/shapeless/scripts/shapeless-cli "$@"
+EOF
+    chmod 755 "${pkgdir}/usr/bin/shapeless-cli"
+}
+

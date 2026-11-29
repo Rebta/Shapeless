@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Shapeless Companion</title>
+  <style>
+    body {
+      margin: 0;
+      width: 270px;
+      padding: 14px;
+      background: #101421;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    h3 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .pill {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+    .pill.ok {
+      background: rgba(34, 197, 94, 0.18);
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      font-size: 11px;
+    }
+    .title {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 4px;
+    }
+    .meta {
+      color: #94a3b8;
+      font-size: 10px;
+    }
+    button {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <img src="icon48.png" alt="Shapeless" width="20" height="20" style="border-radius:5px;" />
+      <h3>Shapeless Companion</h3>
+    </div>
+    <span id="statusPill" class="pill">OFFLINE</span>
+  </div>
+  <div id="gmailCard"></div>
+  <div id="tabList"></div>
+  <button id="syncGmailBtn" style="margin-bottom: 6px;">Sync Gmail Now</button>
+  <button id="reconnectBtn">Reconnect to Shapeless</button>
+  <script src="popup.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Shapeless
+GenericName=KDE Plasma 6 Desktop Widgets
+Comment=Liquid Glass & Neumorphic Desktop Widget Platform for KDE Plasma 6 (Wayland)
+Exec=shapeless
+Icon=shapeless
+Terminal=false
+Categories=Utility;DesktopSettings;Qt;KDE;
+Actions=Settings;Setup;
+
+[Desktop Action Settings]
+Name=Open Settings Hub
+Exec=shapeless --settings
+
+[Desktop Action Setup]
+Name=Run Setup Wizard
+Exec=shapeless --setup
+

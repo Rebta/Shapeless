@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Shapeless Desktop Suite"
+            }
+        ],
+        "Category": "Appearance",
+        "Description": "Zero-latency 144Hz Dual-Kawase liquid refractive glass compositor effect exclusively for Shapeless desktop widgets",
+        "EnabledByDefault": true,
+        "License": "GPL-2.0-or-later",
+        "Name": "Shapeless Liquid Glass",
+        "Version": "1.1.0"
+    }
+}

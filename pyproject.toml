@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shapeless"
+version = "1.2.0"
+description = "Shapeless — Liquid Glass & Neumorphic Desktop Widget Platform for KDE Plasma 6 (Wayland)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.urls]
+Homepage = "https://github.com/Rebta/Shapeless"
+Repository = "https://github.com/Rebta/Shapeless"
+Issues = "https://github.com/Rebta/Shapeless/issues"
+dependencies = [
+    "PySide6>=6.7.0",
+    "qasync>=0.27.0",
+    "aiohttp>=3.9.0",
+    "aioimaplib>=1.1.0",
+    "beautifulsoup4>=4.12.0",
+    "cryptography>=42.0.0",
+    "dbus-next>=0.2.3",
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+ai = [
+    "numpy>=1.26.0",
+    "onnxruntime>=1.18.0",
+    "ctranslate2>=4.3.0",
+    "faster-whisper>=1.0.0",
+    "sounddevice>=0.4.6",
+    "markdown>=3.6",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+shapeless = "main:main"
+shapeless-cli = "core.packages.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+

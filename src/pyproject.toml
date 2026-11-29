@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-widget-system"
+version = "0.1.0"
+description = "Arch Linux KDE Plasma 6 (Wayland) Refractive Glass Desktop Widget Suite & Local Cognitive AI Companion"
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6>=6.8.0",
+    "Pillow>=10.0.0",
+    "numpy>=1.26.0",
+    "qasync>=0.27.1",
+    "aiohttp>=3.10.0",
+    "keyring>=25.0.0",
+    "dbus-next>=0.2.3",
+    "watchdog>=4.0.0",
+]
+
+[project.optional-dependencies]
+widgets = [
+    "aioimaplib>=1.1.0",
+    "beautifulsoup4>=4.12.0",
+    "protobuf>=5.27.0",
+]
+ai = [
+    "faster-whisper>=1.0.3",
+    "kokoro-onnx>=0.3.0",
+    "onnxruntime>=1.19.0",
+    "sounddevice>=0.5.0",
+    "lingua-language-detector>=2.0.2",
+    "pynvml>=11.5.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["../tests"]
+pythonpath = ["."]
+

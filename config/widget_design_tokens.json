@@ -1,0 +1,261 @@
+{
+  "project": "Smart Desktop Widget System (Arch Linux / KDE Plasma 6 Wayland / Qt 6.12)",
+  "version": "V6 (Pre-Implementation Final Spec)",
+  "hardware_target": {
+    "os": "Arch Linux",
+    "desktop_environment": "KDE Plasma 6 (KWin Wayland)",
+    "toolkit": "PySide6 / Qt 6.12 QML + LayerShellQt (zwlr_layer_shell_v1)",
+    "gpu": "NVIDIA GeForce RTX 3050 Mobile (4096 MB VRAM total; 800-1500 MB free budget during gaming/work)",
+    "system_ram_gb": 32,
+    "ai_dedicated_ram_gb": 16,
+    "audio_backend": "PipeWire + WirePlumber"
+  },
+  "reference_canvas": {
+    "width": 2560,
+    "height": 1440,
+    "aspect_ratio": "16:9",
+    "safe_edge_offset_px": 32,
+    "scaling_formula": "clamp(min(screen.width / 2560, screen.height / 1440), 0.75, 1.25)"
+  },
+  "global_ui_rules": {
+    "icon_system": "Pure Vector SVG only (assets/icons/*.svg) — ZERO special Unicode icon glyphs in QML text strings",
+    "mini_widget": {
+      "width_behavior": "fit-content",
+      "padding_px": { "left": 16, "right": 16, "top": 16, "bottom": 16 },
+      "corner_radius_px": 15
+    },
+    "wallpaper_widget": {
+      "corner_radius_px": 25
+    },
+    "mitosis_gap_px": 16,
+    "top_left_slot_mutex": [
+      "02_anime_planning",
+      "03_osu_profile",
+      "04_steam_releases",
+      "08_mailbox_notifications"
+    ],
+    "fullscreen_game_passthrough": "wl_surface.set_input_region(empty) unless Meta key is held; default KeyboardInteractivityNone"
+  },
+  "davinci_fusion_optical_pipeline": {
+    "base_rectangle": {
+      "fusion_corner_radius_norm": 0.33,
+      "expanded_wallpaper_radius_px": 25,
+      "compact_kde_window_radius_px": 15,
+      "optional_intermediate_radius_px": 18
+    },
+    "blur_nodes": {
+      "background_gaussian_blur": 0.120,
+      "window_edge_gaussian_blur": 0.215
+    },
+    "color_correction": {
+      "saturation": 1.40,
+      "contrast": 1.15,
+      "gain": 0.65
+    },
+    "displacement_node": {
+      "type": "XY",
+      "x_channel": "Alpha",
+      "y_channel": "Alpha",
+      "x_refraction": 0.005,
+      "y_refraction": -0.005,
+      "light_channel": "Alpha",
+      "light_angle_deg": 145.0,
+      "light_power": 3.0,
+      "spread": 0.0
+    },
+    "kde_wayland_implementation": {
+      "over_window_mode": "KWindowEffects.enableBlurBehind + enableBackgroundContrast(contrast=1.15, intensity=0.65, saturation=1.40) + QML .qsb 145deg specular rim",
+      "wallpaper_mode": "Cached cropped wallpaper texture fed to custom .qsb GLSL shader for exact 0.120 blur + 0.215 SDF metaball mitosis + 145deg XY refraction"
+    }
+  },
+  "ai_chat_bubble_color_formulas": {
+    "reference_kde_accent_hex": "#e8c02e",
+    "reference_kde_accent_rgb": [232, 192, 46],
+    "user_bubble_fill": {
+      "rgb_gamma_gain_formula": "round(255 * 0.409 * (C_kde / 255.0) ** 1.70)",
+      "hsv_formula": { "dH_deg": -5.17, "S_mult": 1.1632, "V_mult": 0.3836 },
+      "alpha_255": 192,
+      "example_rgba": [89, 64, 6, 192],
+      "example_hex": "#594006"
+    },
+    "user_bubble_outline": {
+      "hsv_formula": { "dH_deg": -1.12, "S_mult": 0.8462, "V_mult": 0.9784 },
+      "alpha_255": 255,
+      "example_rgba": [227, 191, 73, 255],
+      "example_hex": "#e3bf49"
+    },
+    "ai_bubble_fixed_palette": {
+      "fill_rgba": [50, 17, 79, 206],
+      "fill_hex": "#32114F",
+      "outline_rgba": [160, 156, 240, 255],
+      "outline_hex": "#A09CF0"
+    }
+  },
+  "default_global_keybinds": {
+    "01_clock_pomodoro": "Meta+F1",
+    "02_anime_planning": "Meta+F2",
+    "03_osu_profile": "Meta+F3",
+    "04_steam_releases": "Meta+F4",
+    "05_market_portfolio": "Meta+F5",
+    "06_music_player": "Meta+F6",
+    "07_ai_assistant": "Meta+Space",
+    "08_mailbox_notifications": "Meta+F8",
+    "09_settings_hub": "Meta+Comma",
+    "toggle_all_widgets": "Meta+Shift+H"
+  },
+  "widgets": [
+    {
+      "id": "01_clock_pomodoro",
+      "name": "Clock + Pomodoro",
+      "blueprint": "design/blueprints/01_clock_pomodoro_layout.png",
+      "anchor": "top-center",
+      "anchor_coords_px": [1280, 32],
+      "expanded_size_px": [520, 260],
+      "mini_fit_content_size_px": [392, 112],
+      "mitosis_trigger": "click_widget_body (click_away_merges)",
+      "mitosis_direction": "down",
+      "mitosis_child_size_px": [520, 180]
+    },
+    {
+      "id": "02_anime_planning",
+      "name": "Anime Planning of Today",
+      "slot_group": "top_left_mutex",
+      "blueprint": "design/blueprints/02_anime_planning_layout.png",
+      "anchor": "top-left",
+      "anchor_coords_px": [32, 32],
+      "data_sources": [
+        "MyAnimeList API v2 (status=watching,plan_to_watch)",
+        "AniList Public GraphQL (idMal_in airingAt timestamp bridge)",
+        "Universal user-configured anime site resolver (auto-detects FR VOSTFR/VF vs EN SUB/DUB)"
+      ],
+      "expanded_size_px": [540, 280],
+      "mini_fit_content_size_px": [466, 150],
+      "mitosis_direction": "right",
+      "mitosis_child_size_px": [340, 280]
+    },
+    {
+      "id": "03_osu_profile",
+      "name": "Your osu! Profile",
+      "slot_group": "top_left_mutex",
+      "blueprint": "design/blueprints/03_osu_profile_layout.png",
+      "anchor": "top-left",
+      "anchor_coords_px": [32, 32],
+      "watermark_asset": "assets/branding/osu!std_logo.png",
+      "data_sources": [
+        "osu! API v2 (OAuth2: ranks, level.progress XP bar, level.current hex, user.team flag, profile_hue, beatmap MP3 previews)",
+        "osuskills.com scraper (6-axis radar & archetype tags)"
+      ],
+      "theme_priority": ["osu_custom_profile_hue", "kde_gtk_wallpaper_palette"],
+      "expanded_size_px": [620, 360],
+      "mini_fit_content_size_px": [418, 116],
+      "mitosis_trigger": "hover",
+      "mitosis_direction": "right",
+      "mitosis_child_size_px": [360, 360]
+    },
+    {
+      "id": "04_steam_releases",
+      "name": "Steam Library & Releases",
+      "slot_group": "top_left_mutex",
+      "blueprint": "design/blueprints/04_steam_releases_layout.png",
+      "anchor": "top-left",
+      "anchor_coords_px": [32, 32],
+      "data_sources": [
+        "Local ~/.steam/steam/userdata/<id>/config/localconfig.vdf",
+        "Steam Web API (GetRecentlyPlayedGames) + Store featuredcategories API"
+      ],
+      "expanded_size_px": [560, 290],
+      "mini_fit_content_size_px": [502, 108],
+      "mitosis_trigger": "click_shop_button",
+      "mitosis_direction": "dual-down",
+      "mitosis_children": [
+        {"id": "W2_shop_releases", "size_px": [272, 260], "position": "below_left"},
+        {"id": "W3_trailer_preview", "size_px": [272, 260], "position": "below_right"}
+      ]
+    },
+    {
+      "id": "05_market_portfolio",
+      "name": "Market Graphs, Positions & Portfolio (Pepperstone + TradingView)",
+      "blueprint": "design/blueprints/05_market_portfolio_layout.png",
+      "anchor": "top-right",
+      "anchor_coords_px": [2528, 32],
+      "data_sources": [
+        "Pepperstone cTrader Open API (live.ctraderapi.com:5035 Protobuf TLS) or MT5 Local Bridge",
+        "TradingView Desktop deep-link (tradingview://chart?symbol=PEPPERSTONE:{SYMBOL}&interval={TF})"
+      ],
+      "chart_modes": ["Candles", "Heikin-Ashi"],
+      "candle_colors": { "bullish_green": "#16A34A", "bearish_red": "#DC2626" },
+      "timeframes": {
+        "volatile_fx_gold_crypto": ["30m", "1h", "2h", "4h", "1d"],
+        "stable_indices_shares": ["1h", "2h", "4h", "1d", "1w"]
+      },
+      "passive_size_px": [480, 310],
+      "clicked_graph_expanded_size_px": [960, 930],
+      "mini_fit_content_size_px": [454, 96],
+      "mitosis_trigger": "click_graph",
+      "mitosis_direction": "left",
+      "mitosis_child_size_px": [380, 420]
+    },
+    {
+      "id": "06_music_player",
+      "name": "Music Player",
+      "blueprint": "design/blueprints/06_music_player_layout.png",
+      "anchor": "bottom-left",
+      "anchor_coords_px": [32, 1408],
+      "data_sources": ["MPRIS2 D-Bus", "PipeWire / WirePlumber (wpctl)", "CAVA FIFO FFT", "LRCLIB.net API"],
+      "expanded_size_px": [520, 240],
+      "mini_fit_content_size_px": [368, 112],
+      "mitosis_direction": "right",
+      "mitosis_child_size_px": [340, 240]
+    },
+    {
+      "id": "07_ai_assistant",
+      "name": "Your AI of Choice (Local Cognitive Facade + agy Pro + Track 2 PNGTuber)",
+      "blueprint": "design/blueprints/07_ai_assistant_layout.png",
+      "architecture_blueprint": "design/blueprints/10_cognitive_ai_and_memory_architecture.png",
+      "anchor": "left-center",
+      "anchor_coords_px": [32, 720],
+      "aspect_ratio": "9:16",
+      "expanded_size_px": [405, 720],
+      "bust_clearance_y_px": 280,
+      "mini_fit_content_size_px": [84, 340],
+      "mitosis_children": [
+        { "id": "W2_artifact_viewer", "direction": "right", "trigger": "auto_on_artifact_or_toggle", "size_px": [480, 720] },
+        { "id": "W3_process_telemetry", "direction": "down", "trigger": "click_info_process_button", "size_px": [405, 110] }
+      ],
+      "avatar_track": "Track 2 (24fps Anime Pose-Cushion + Clause-Pause Move + 5 Base Poses + 16 Emotions + 24f Hair Loop)",
+      "local_models": {
+        "live_gaming_vram_mb": 740,
+        "live_gaming_model": "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+        "live_desktop_vram_mb": 1150,
+        "live_desktop_model": "Qwen2.5-3B-Instruct-IQ3_M.gguf",
+        "dream_ram_model": "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+        "stt_bilingual_cpu": "faster-whisper small int8 (FR+EN)",
+        "tts_bilingual_cpu": "Kokoro-82M int8 ONNX (FR ff_siwis + EN af_heart)",
+        "embeddings_bilingual_cpu": "intfloat/multilingual-e5-small int8 ONNX"
+      },
+      "cloud_orchestrator": "Antigravity CLI (agy Pro: Hydrogen 4 via ask_fast_brain; Argon -> Claude Opus 5.5 & ChatGPT Sol via delegate_project)"
+    },
+    {
+      "id": "08_mailbox_notifications",
+      "name": "Mailbox & Notifications",
+      "slot_group": "top_left_mutex",
+      "blueprint": "design/blueprints/08_mailbox_notifications_layout.png",
+      "anchor": "top-left",
+      "anchor_coords_px": [32, 32],
+      "data_sources": ["IMAP IDLE (SSL)", "org.freedesktop.Notifications D-Bus"],
+      "expanded_size_px": [520, 340],
+      "mini_fit_content_size_px": [442, 100],
+      "mitosis_direction": "right",
+      "mitosis_child_size_px": [380, 340]
+    },
+    {
+      "id": "09_settings_hub",
+      "name": "Settings, Schedules & Keybinds Hub",
+      "blueprint": "design/blueprints/09_settings_and_architecture_layout.png",
+      "anchor": "center-overlay",
+      "expanded_size_px": [980, 680],
+      "secrets_backend": "KDE KWallet / org.freedesktop.secrets",
+      "keybinds_backend": "org.kde.kglobalaccel"
+    }
+  ]
+}
