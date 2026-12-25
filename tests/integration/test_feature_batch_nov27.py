@@ -829,4 +829,83 @@ def test_mitosis_motion_strict_containment_monotonicity_and_resizing_mother(
         panel.deleteLater()
 
 
+def test_auto_light_mode_from_surface_luminance(qt_app: Any, tmp_path: Path) -> None:
+    """Picking a light surface color automatically switches LayerShellWindow into light mode."""
+    from core.paths import AppPaths
+    from core.ui.LayerShellWindow import (
+        LayerShellWindow,
+        compute_effective_surface_luminance,
+        is_light_surface_color,
+    )
+
+    assert is_light_surface_color("#2b2e35") is False
+    assert is_light_surface_color("#0d1017") is False
+    assert is_light_surface_color("#e6ebf2") is True
+    assert is_light_surface_color("#f5f2eb") is True
+    assert compute_effective_surface_luminance("#78808c", panel_tone=0.45, ui_style="tactile_soft") > 0.56
+    assert is_light_surface_color("#78808c", panel_tone=0.45, ui_style="tactile_soft") is True
+
+    daemon = CoreDaemon()
+    win = LayerShellWindow(
+        widget_id="01_clock_pomodoro",
+        anchor="top_center",
+        qml_entry=AppPaths.SRC_DIR / "widgets" / "w01_clock_pomodoro" / "ClockWidget.qml",
+        surface_size=(520, 576),
+        rest_primary_size=(520, 260),
+        theme_tokens=daemon.theme_tokens,
+        shadow_pad=0,
+    )
+    try:
+        win.applyAppearance({"ui_style": "tactile_soft", "surface_color_hex": "#2b2e35", "neuro_panel_tone": 0.0})
+        assert win.isLightMode is False
+        assert win.textPrimary.name().lower() == "#f8fafc"
+
+        win.applyAppearance({"ui_style": "tactile_soft", "surface_color_hex": "#e8edf5", "neuro_panel_tone": 0.0})
+        assert win.isLightMode is True
+        assert win.textPrimary.name().lower() == "#090e1a"
+        assert win.textSecondary.name().lower() == "#141c2b"
+        assert win.textMuted.name().lower() == "#263245"
+        assert win.appearanceParams["isLightMode"] is True
+        # Bright yellow/gold accents are perceptually deepened in Light Mode for readable contrast
+        from PySide6.QtGui import QColor
+        adapted_gold = win.adaptColorForLightMode(QColor("#f5b841"))
+        adapted_luma = 0.299 * adapted_gold.redF() + 0.587 * adapted_gold.greenF() + 0.114 * adapted_gold.blueF()
+        assert adapted_luma <= 0.40, f"Expected deepened light-mode accent, got {adapted_gold.name()} (L={adapted_luma:.2f})"
+        assert win.adaptiveAccent.isValid()
+        aa_luma = 0.299 * win.adaptiveAccent.redF() + 0.587 * win.adaptiveAccent.greenF() + 0.114 * win.adaptiveAccent.blueF()
+        assert aa_luma <= 0.40
+
+        # Separate Dark Glass & Light Glass profiles via SettingsHubService
+        daemon = CoreDaemon()
+        svc = SettingsHubService("09_settings_hub", daemon, config_path=tmp_path / "config.json", enable_tray=False)
+        svc.update_appearance_param("ui_style", "glassy")
+        assert svc.bridge.glassLightMode is False
+        svc.update_appearance_param("glass_gain", 0.55)
+        svc.update_appearance_param("contrast", 1.25)
+
+        # Toggle to Light Glass -> loads light defaults (high gain, low contrast) and saves independently
+        svc.update_appearance_param("glass_light_mode", True)
+        assert svc.bridge.glassLightMode is True
+        assert svc.bridge.glassGain > 1.2
+        assert svc.bridge.contrast < 0.85
+        svc.update_appearance_param("glass_gain", 1.55)
+        svc.update_appearance_param("contrast", 0.62)
+
+        win.applyAppearance(svc.config["appearance"])
+        assert win.isLightMode is True
+
+        # Toggle back to Dark Glass -> restores exact saved Dark Glass tuning (0.55 gain, 1.25 contrast)
+        svc.update_appearance_param("glass_light_mode", False)
+        assert svc.bridge.glassLightMode is False
+        assert pytest.approx(svc.bridge.glassGain, abs=1e-3) == 0.55
+        assert pytest.approx(svc.bridge.contrast, abs=1e-3) == 1.25
+
+        # Toggle back to Light Glass -> restores exact saved Light Glass tuning (1.55 gain, 0.62 contrast)
+        svc.update_appearance_param("glass_light_mode", True)
+        assert pytest.approx(svc.bridge.glassGain, abs=1e-3) == 1.55
+        assert pytest.approx(svc.bridge.contrast, abs=1e-3) == 0.62
+    finally:
+        win.close()
+
+
 

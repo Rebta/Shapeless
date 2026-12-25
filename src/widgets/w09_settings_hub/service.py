@@ -40,11 +40,13 @@ from widgets.w09_settings_hub.config_store import (
     ConfigStore,
     TrayMenuController,
     build_default_config,
+    build_default_glass_mode_presets,
     build_default_style_presets,
     build_default_widget_anchors,
     build_default_widget_screens,
     build_default_zone_groups,
     compute_effective_inner_radius_scale,
+    is_ai_features_enabled,
     spot_key,
     validate_and_normalize_config,
 )
@@ -177,6 +179,10 @@ class SettingsService(QObject):
     @Property(str, notify=configChanged)
     def uiStyle(self) -> str:  # noqa: N802
         return str(self._owner.config["appearance"].get("ui_style", "tactile_soft"))
+
+    @Property(bool, notify=configChanged)
+    def glassLightMode(self) -> bool:  # noqa: N802
+        return bool(self._owner.config["appearance"].get("glass_light_mode", False))
 
     @Property("QVariantList", constant=True)
     def availableUiStyles(self) -> list[dict[str, str]]:  # noqa: N802
@@ -725,6 +731,30 @@ class SettingsService(QObject):
         self._owner.schedule_task(self._owner.select_audio_input(int(node_id), str(device_name)))
 
     # -- Tab 5: AI Companion (07) ------------------------------------------
+
+    @Property(bool, notify=aiConfigChanged)
+    def aiFeaturesEnabled(self) -> bool:  # noqa: N802
+        return is_ai_features_enabled(self._owner.config)
+
+    @Property(str, notify=aiConfigChanged)
+    def aiTier(self) -> str:  # noqa: N802
+        return str(self._owner.config["ai_companion"].get("ai_tier", "strong_hybrid"))
+
+    @Property(bool, notify=aiConfigChanged)
+    def cloudOffloadEnabled(self) -> bool:  # noqa: N802
+        return bool(self._owner.config["ai_companion"].get("cloud_offload_enabled", True))
+
+    @Property(str, notify=aiConfigChanged)
+    def aiRuntimeStatusText(self) -> str:  # noqa: N802
+        if not is_ai_features_enabled(self._owner.config):
+            return "Disabled (Zero RAM/VRAM Footprint)"
+        if bool(self._owner.config["ai_companion"].get("cloud_offload_enabled", True)):
+            return "Active (Local + Cloud Offload)"
+        return "Active (100% Local)"
+
+    @Slot(bool)
+    def setAiFeaturesEnabled(self, enabled: bool) -> None:  # noqa: N802
+        self._owner.set_ai_features_enabled(bool(enabled))
 
     @Property(str, notify=aiConfigChanged)
     def memoryBrainPath(self) -> str:  # noqa: N802
@@ -1526,7 +1556,10 @@ class SettingsHubService(BaseWidgetService):
         if not isinstance(en_map, dict):
             en_map = {}
         out: dict[str, dict[str, bool]] = {}
-        for wid in WIDGET_LABELS:
+        all_ids = dict.fromkeys([*WIDGET_LABELS.keys(), *self.daemon.plugins.keys()])
+        for wid in all_ids:
+            if wid == "09_settings_hub":
+                continue
             out[wid] = {
                 "enabled": bool(en_map.get(wid, True)),
                 "visible": self.daemon.spatial_manager.is_widget_visible(wid),
@@ -1548,19 +1581,27 @@ class SettingsHubService(BaseWidgetService):
             return
 
         default_presets = build_default_style_presets()
+        default_glass_modes = build_default_glass_mode_presets()
         presets = app_cfg.get("style_presets")
         if not isinstance(presets, dict):
             presets = copy.deepcopy(default_presets)
         else:
             presets = copy.deepcopy(presets)
+        glass_modes = app_cfg.get("glass_mode_presets")
+        if not isinstance(glass_modes, dict):
+            glass_modes = copy.deepcopy(default_glass_modes)
+        else:
+            glass_modes = copy.deepcopy(glass_modes)
 
-        current_style = str(app_cfg.get("ui_style", "glassy")).strip().lower()
+        current_style = str(app_cfg.get("ui_style", "tactile_soft")).strip().lower()
         if current_style not in UI_STYLE_IDS:
-            current_style = "glassy"
+            current_style = "tactile_soft"
+        current_glass_light = bool(app_cfg.get("glass_light_mode", False))
+        current_glass_key = "light" if current_glass_light else "dark"
 
         status_msg = "Appearance updated"
         if key == "ui_style":
-            target_style = str(value or "glassy").strip().lower()
+            target_style = str(value or "tactile_soft").strip().lower()
             if target_style not in UI_STYLE_IDS:
                 return
             if target_style == current_style:
@@ -1571,23 +1612,59 @@ class SettingsHubService(BaseWidgetService):
                 if pkey in app_cfg:
                     saved_cur[pkey] = app_cfg[pkey]
             presets[current_style] = saved_cur
+            if current_style == "glassy":
+                glass_modes[current_glass_key] = dict(saved_cur)
 
             # Restore saved tuning for the target style
-            target_preset = dict(default_presets[target_style])
-            if isinstance(presets.get(target_style), dict):
-                target_preset.update(presets[target_style])
+            if target_style == "glassy":
+                target_preset = dict(default_glass_modes[current_glass_key])
+                if isinstance(glass_modes.get(current_glass_key), dict):
+                    target_preset.update(glass_modes[current_glass_key])
+                elif isinstance(presets.get("glassy"), dict):
+                    target_preset.update(presets["glassy"])
+                glass_modes[current_glass_key] = dict(target_preset)
+            else:
+                target_preset = dict(default_presets[target_style])
+                if isinstance(presets.get(target_style), dict):
+                    target_preset.update(presets[target_style])
             presets[target_style] = target_preset
 
             app_cfg["ui_style"] = target_style
             for pkey in STYLE_PRESET_KEYS:
                 app_cfg[pkey] = target_preset[pkey]
             app_cfg["style_presets"] = presets
+            app_cfg["glass_mode_presets"] = glass_modes
 
             style_name = next(
                 (m["name"] for m in UI_STYLE_METADATA if m["id"] == target_style),
                 target_style,
             )
             status_msg = f"Switched style to {style_name}"
+        elif key == "glass_light_mode":
+            target_light = bool(value)
+            target_gkey = "light" if target_light else "dark"
+            if target_light == current_glass_light:
+                return
+            # Save current active Glassy profile before swapping Dark <-> Light Glass
+            if current_style == "glassy":
+                saved_glass = dict(glass_modes.get(current_glass_key, default_glass_modes[current_glass_key]))
+                for pkey in STYLE_PRESET_KEYS:
+                    if pkey in app_cfg:
+                        saved_glass[pkey] = app_cfg[pkey]
+                glass_modes[current_glass_key] = saved_glass
+
+            target_preset = dict(default_glass_modes[target_gkey])
+            if isinstance(glass_modes.get(target_gkey), dict):
+                target_preset.update(glass_modes[target_gkey])
+            glass_modes[target_gkey] = dict(target_preset)
+            presets["glassy"] = dict(target_preset)
+            app_cfg["glass_light_mode"] = target_light
+            if current_style == "glassy":
+                for pkey in STYLE_PRESET_KEYS:
+                    app_cfg[pkey] = target_preset[pkey]
+            app_cfg["style_presets"] = presets
+            app_cfg["glass_mode_presets"] = glass_modes
+            status_msg = "Switched to Light Glass profile" if target_light else "Switched to Dark Glass profile"
         else:
             app_cfg[key] = value
             if key == "wallpaper_radius_px":
@@ -1597,14 +1674,21 @@ class SettingsHubService(BaseWidgetService):
                     w_rad = int(app_cfg.get("wallpaper_radius_px", 25))
                 app_cfg["compact_radius_px"] = min(30, max(0, int(round(w_rad * 0.6))))
             if key in STYLE_PRESET_KEYS:
-                cur_preset = dict(default_presets[current_style])
+                cur_preset = dict(
+                    default_glass_modes[current_glass_key]
+                    if current_style == "glassy"
+                    else default_presets[current_style]
+                )
                 if isinstance(presets.get(current_style), dict):
                     cur_preset.update(presets[current_style])
                 cur_preset[key] = value
                 if key == "wallpaper_radius_px":
                     cur_preset["compact_radius_px"] = app_cfg["compact_radius_px"]
                 presets[current_style] = cur_preset
+                if current_style == "glassy":
+                    glass_modes[current_glass_key] = dict(cur_preset)
                 app_cfg["style_presets"] = presets
+                app_cfg["glass_mode_presets"] = glass_modes
 
         self.config["appearance"] = app_cfg
         self.config = validate_and_normalize_config(self.config)
@@ -1620,7 +1704,7 @@ class SettingsHubService(BaseWidgetService):
         self.schedule_save(
             changed_sections=["appearance"],
             message=status_msg,
-            immediate=(key == "ui_style"),
+            immediate=(key in ("ui_style", "glass_light_mode")),
         )
 
     def update_osu_preview_volume(self, volume: float) -> None:
@@ -1665,20 +1749,30 @@ class SettingsHubService(BaseWidgetService):
 
     def reset_appearance_defaults(self) -> None:
         app_cfg = copy.deepcopy(self.config["appearance"])
-        active_style = str(app_cfg.get("ui_style", "glassy")).strip().lower()
+        active_style = str(app_cfg.get("ui_style", "tactile_soft")).strip().lower()
         if active_style not in UI_STYLE_IDS:
-            active_style = "glassy"
+            active_style = "tactile_soft"
         default_presets = build_default_style_presets()
-        fresh_preset = copy.deepcopy(default_presets[active_style])
+        default_glass_modes = build_default_glass_mode_presets()
+        glass_key = "light" if bool(app_cfg.get("glass_light_mode", False)) else "dark"
+        fresh_preset = copy.deepcopy(
+            default_glass_modes[glass_key] if active_style == "glassy" else default_presets[active_style]
+        )
         presets = copy.deepcopy(app_cfg.get("style_presets", default_presets))
         if not isinstance(presets, dict):
             presets = copy.deepcopy(default_presets)
         presets[active_style] = fresh_preset
+        glass_modes = copy.deepcopy(app_cfg.get("glass_mode_presets", default_glass_modes))
+        if not isinstance(glass_modes, dict):
+            glass_modes = copy.deepcopy(default_glass_modes)
+        if active_style == "glassy":
+            glass_modes[glass_key] = copy.deepcopy(fresh_preset)
 
         for pkey in STYLE_PRESET_KEYS:
             app_cfg[pkey] = fresh_preset[pkey]
         app_cfg["scale_factor_override"] = 0.0
         app_cfg["style_presets"] = presets
+        app_cfg["glass_mode_presets"] = glass_modes
         self.config["appearance"] = app_cfg
         self.config = validate_and_normalize_config(self.config)
         self.bubble_preview = self._compute_bubble_preview()
@@ -1781,9 +1875,10 @@ class SettingsHubService(BaseWidgetService):
         if preset is None:
             return
         self.config["layout_preset"] = pid
+        ai_enabled = is_ai_features_enabled(self.config)
         en = dict(self.config.get("enabled_widgets", {}))
         for wid, flag in preset["enabled"].items():
-            en[wid] = bool(flag)
+            en[wid] = bool(flag and ai_enabled) if wid == "07_ai_assistant" else bool(flag)
         self.config["enabled_widgets"] = en
         anc = dict(self.config.get("widget_anchors", {}))
         anc.update(preset["anchors"])
@@ -1893,25 +1988,35 @@ class SettingsHubService(BaseWidgetService):
         avail = self.get_available_screens()
         screen_labels = {str(s["key"]): str(s["short_label"]) for s in avail}
         out: list[dict[str, Any]] = []
-        all_ids = dict.fromkeys([*WIDGET_LABELS.keys(), *enabled_map.keys(), *schedules.keys()])
+        all_ids = dict.fromkeys(
+            [*WIDGET_LABELS.keys(), *self.daemon.plugins.keys(), *enabled_map.keys(), *schedules.keys()]
+        )
         for wid in all_ids:
             if wid == "09_settings_hub":
                 continue
+            plugin = self.daemon.plugins.get(wid)
             meta = WIDGET_METADATA.get(wid, {})
             rule = schedules.get(wid, {})
-            default_anchor = DEFAULT_WIDGET_ANCHORS.get(wid, "top_left")
+            default_anchor = (
+                DEFAULT_WIDGET_ANCHORS.get(wid)
+                or (str(plugin.anchor) if plugin is not None else "top_left")
+            )
             anchor = str(anchors.get(wid, default_anchor))
             if anchor not in ANCHOR_ZONE_LABELS:
                 anchor = default_anchor
             anchor_label = ANCHOR_ZONE_LABELS.get(anchor, "Top-Left")
             scr_key = str(screens_cfg.get(wid, "") or "")
             scr_label = screen_labels.get(scr_key, scr_key if scr_key else "Main")
+            ext_meta = plugin.extra_meta if (plugin is not None and isinstance(plugin.extra_meta, dict)) else {}
+            display_name = meta.get("name") or (plugin.display_name if plugin is not None else WIDGET_LABELS.get(wid, wid))
+            desc = meta.get("description") or str(ext_meta.get("description") or "Modular desktop widget")
+            icon_name = meta.get("icon") or str(ext_meta.get("icon_name") or "sparkle")
             out.append(
                 {
                     "widget_id": wid,
-                    "display_name": meta.get("name", WIDGET_LABELS.get(wid, wid)),
-                    "full_label": WIDGET_LABELS.get(wid, wid),
-                    "description": meta.get("description", "Modular desktop widget"),
+                    "display_name": display_name,
+                    "full_label": WIDGET_LABELS.get(wid, display_name),
+                    "description": desc,
                     "anchor": anchor,
                     "anchor_label": anchor_label,
                     "screen": scr_key,
@@ -1919,8 +2024,9 @@ class SettingsHubService(BaseWidgetService):
                     "spot_key": spot_key(scr_key, anchor),
                     "default_anchor": default_anchor,
                     "slot_label": anchor_label,
-                    "icon": meta.get("icon", "sparkle"),
+                    "icon": icon_name,
                     "widget_enabled": bool(enabled_map.get(wid, True)),
+                    "ai_locked": (wid == "07_ai_assistant" and not is_ai_features_enabled(self.config)),
                     "schedule_enabled": bool(rule.get("enabled", False)),
                     "start": str(rule.get("start", "00:00")),
                     "end": str(rule.get("end", "23:59")),
@@ -2049,6 +2155,12 @@ class SettingsHubService(BaseWidgetService):
     def set_widget_enabled(self, widget_id: str, enabled: bool) -> None:
         wid = str(widget_id or "").strip()
         if not wid or wid == "09_settings_hub":
+            return
+        if wid == "07_ai_assistant" and bool(enabled) and not is_ai_features_enabled(self.config):
+            self.bridge.schedulesChanged.emit()
+            self.set_status_message(
+                "Integrated AI features are disabled. Re-enable them in AI Companion settings."
+            )
             return
         enabled_map = dict(self.config.get("enabled_widgets", {}))
         enabled_map[wid] = bool(enabled)
@@ -2324,6 +2436,32 @@ class SettingsHubService(BaseWidgetService):
         ),
     }
 
+    def set_ai_features_enabled(self, enabled: bool) -> None:
+        target = bool(enabled)
+        ai_cfg = dict(self.config.get("ai_companion", {}))
+        ai_cfg["enabled"] = target
+        if target and str(ai_cfg.get("ai_tier", "strong_hybrid")).strip().lower() == "none":
+            ai_cfg["ai_tier"] = "light"
+        en = dict(self.config.get("enabled_widgets", {}))
+        en["07_ai_assistant"] = target
+        self.config["ai_companion"] = ai_cfg
+        self.config["enabled_widgets"] = en
+        self.config = validate_and_normalize_config(self.config)
+        self.diagnostics["ai_features_enabled"] = is_ai_features_enabled(self.config)
+        self.bridge.aiConfigChanged.emit()
+        self.bridge.schedulesChanged.emit()
+        self.bridge.configChanged.emit()
+        self.bridge.diagnosticsChanged.emit()
+        self.schedule_save(
+            changed_sections=["ai_companion", "enabled_widgets"],
+            message=(
+                "Integrated AI features enabled"
+                if target
+                else "Integrated AI features disabled (AI services stopped)"
+            ),
+            immediate=True,
+        )
+
     def update_ai_param(self, key: str, value: Any) -> None:
         ai_cfg = dict(self.config.get("ai_companion", {}))
         if key not in ai_cfg:
@@ -2359,6 +2497,8 @@ class SettingsHubService(BaseWidgetService):
         )
 
     def get_memory_brain_stats_text(self) -> str:
+        if not is_ai_features_enabled(self.config):
+            return "Disabled (Zero Footprint)"
         ai_svc = self.daemon.services.get("07_ai_assistant")
         graph = getattr(ai_svc, "memory_graph", None) if ai_svc is not None else None
         if graph is not None and hasattr(graph, "brain_stats"):
@@ -2393,6 +2533,9 @@ class SettingsHubService(BaseWidgetService):
         webbrowser.open(clean, new=2)
 
     async def trigger_ai_test_voice(self) -> None:
+        if not is_ai_features_enabled(self.config):
+            self.set_status_message("Integrated AI features are disabled")
+            return
         now = time.monotonic()
         if "test_voice" in self._inflight_actions or (now - self._action_cooldowns.get("test_voice", 0.0)) < 1.0:
             return
@@ -2749,6 +2892,7 @@ class SettingsHubService(BaseWidgetService):
             "ipc_socket_path": str(self.daemon.ipc_bus.socket_path),
             "loaded_plugin_count": len(self.daemon.plugins),
             "loaded_plugin_ids": sorted(self.daemon.plugins.keys()),
+            "ai_features_enabled": is_ai_features_enabled(self.config),
         }
 
     def refresh_diagnostics(self, *, probe_pipewire: bool = True) -> dict[str, Any]:

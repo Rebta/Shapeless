@@ -15,9 +15,15 @@ Item {
     height: 566
 
     readonly property bool svcAvailable: (typeof SteamService !== "undefined" && SteamService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
     readonly property real innerRadiusScale: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.effectiveInnerRadiusScale !== undefined)
                                              ? Math.max(0.0, Math.min(1.5, Number(WidgetHost.effectiveInnerRadiusScale)))
                                              : 1.0
@@ -115,7 +121,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: "STEAM RECENTLY PLAYED (TOP 3)"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 11
                         font.bold: true
                         font.letterSpacing: 0.6
@@ -181,7 +187,7 @@ Item {
 
                             Text {
                                 text: "SHOP / RELEASES"
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 10
                                 font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
@@ -287,7 +293,7 @@ Item {
                                         anchors.centerIn: parent
                                         width: parent.width - 12
                                         text: String(modelData.name || "Steam App")
-                                        color: "#94A3B8"
+                                        color: root.textMuted
                                         font.pixelSize: 10
                                         font.bold: true
                                         horizontalAlignment: Text.AlignHCenter
@@ -304,7 +310,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: String(modelData.name || "")
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 13
                                         font.bold: true
                                         elide: Text.ElideRight
@@ -315,7 +321,7 @@ Item {
                                         text: String(modelData.last_played_text || "Never")
                                               + "  |  "
                                               + String(modelData.playtime_text || "0m")
-                                        color: "#94A3B8"
+                                        color: root.textMuted
                                         font.pixelSize: 11
                                         elide: Text.ElideRight
                                     }
@@ -346,7 +352,7 @@ Item {
 
                                         Text {
                                             text: "PLAY"
-                                            color: "#FFFFFF"
+                                            color: root.textPrimary
                                             font.pixelSize: 10
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -422,7 +428,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "No local Steam games detected"
-                                color: "#E2E8F0"
+                                color: root.textSecondary
                                 font.pixelSize: 13
                                 font.bold: true
                             }
@@ -430,7 +436,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "Install games or open SHOP / RELEASES below"
-                                color: "#94A3B8"
+                                color: root.textMuted
                                 font.pixelSize: 11
                             }
                         }
@@ -500,7 +506,7 @@ Item {
                         anchors.centerIn: parent
                         width: parent.width - 10
                         text: root.topGame ? String(root.topGame.name || "Steam") : "Steam"
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 10
                         font.bold: true
                         horizontalAlignment: Text.AlignHCenter
@@ -516,7 +522,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: root.topGame ? String(root.topGame.name || "Steam Library") : "Steam Library"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 13
                         font.bold: true
                         elide: Text.ElideRight
@@ -527,7 +533,7 @@ Item {
                         text: root.topGame
                               ? (String(root.topGame.last_played_text || "Never") + " | " + String(root.topGame.playtime_text || "0m"))
                               : "Ready"
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -556,7 +562,7 @@ Item {
                         }
                         Text {
                             text: "PLAY"
-                            color: "#FFFFFF"
+                            color: root.textPrimary
                             font.pixelSize: 10
                             font.bold: true
                             anchors.verticalCenter: parent.verticalCenter
@@ -689,7 +695,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: root.isOffline ? "RELEASES (OFFLINE)" : "STORE RELEASES"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 10
                         font.bold: true
                         elide: Text.ElideRight
@@ -753,7 +759,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.label
-                                color: (root.activeW2Tab === modelData.key) ? "#FFFFFF" : "#94A3B8"
+                                color: (root.activeW2Tab === modelData.key) ? root.textPrimary : root.textMuted
                                 font.pixelSize: 9
                                 font.bold: true
                             }
@@ -807,7 +813,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: String(modelData.title || "")
-                                    color: "#F8FAFC"
+                                    color: root.textPrimary
                                     font.pixelSize: 11
                                     font.bold: true
                                     elide: Text.ElideRight
@@ -822,7 +828,7 @@ Item {
                                              : (modelData.is_upcoming ? "UPCOMING" : "FEATURED"))
                                     color: modelData.is_wishlisted
                                            ? root.accentColor
-                                           : (modelData.is_new_release ? "#4ADE80" : "#94A3B8")
+                                           : (modelData.is_new_release ? (root.isLightMode ? "#047857" : "#4ADE80") : root.textMuted)
                                     font.pixelSize: 9
                                     font.bold: Boolean(modelData.is_new_release || modelData.is_wishlisted)
                                     elide: Text.ElideRight
@@ -841,7 +847,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: "-" + String(modelData.discount_percent) + "%"
-                                    color: "#FFFFFF"
+                                    color: root.textPrimary
                                     font.pixelSize: 9
                                     font.bold: true
                                 }
@@ -849,7 +855,7 @@ Item {
 
                             Text {
                                 text: String(modelData.price_eur || "TBA")
-                                color: "#E2E8F0"
+                                color: root.textSecondary
                                 font.pixelSize: 10
                                 font.bold: true
                             }
@@ -876,7 +882,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: root.isLoading ? "Loading Store..." : "No store releases"
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 11
                         visible: releaseList.count === 0
                     }
@@ -920,7 +926,7 @@ Item {
                         text: (root.selectedRelease && root.selectedRelease.title)
                               ? String(root.selectedRelease.title)
                               : "Select a Release"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 11
                         font.bold: true
                         elide: Text.ElideRight
@@ -1065,7 +1071,7 @@ Item {
 
                                 Text {
                                     text: root.trailerMuted ? "MUTE" : "DUCK"
-                                    color: root.trailerMuted ? "#CBD5E1" : "#FFFFFF"
+                                    color: root.trailerMuted ? root.textSecondary : root.textPrimary
                                     font.pixelSize: 9
                                     font.bold: true
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1114,7 +1120,7 @@ Item {
                                 anchors.rightMargin: 5
                                 horizontalAlignment: Text.AlignHCenter
                                 text: String(modelData)
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 9
                                 elide: Text.ElideRight
                             }
@@ -1151,7 +1157,7 @@ Item {
 
                             Text {
                                 text: parent.parent.wishlisted ? "Wishlisted" : "Wishlist"
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 10
                                 font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1197,7 +1203,7 @@ Item {
 
                             Text {
                                 text: "Store Page"
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 10
                                 font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1242,7 +1248,7 @@ Item {
                               : (root.selectedRelease && root.selectedRelease.release_date
                                  ? ("Release: " + String(root.selectedRelease.release_date))
                                  : "Steam News RSS ready")
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }

@@ -44,6 +44,14 @@ find "${BUNDLE_ROOT}" -name '*.pyc' -delete 2>/dev/null || true
 # Pack first-party optional widgets into standalone `.shapeless-widget` bundles
 echo "==> Packing standalone optional widget packages..."
 "${PROJECT_ROOT}/scripts/shapeless-cli" pack-official-widgets --out "${OUT_DIR}/widgets"
+if [[ -d "${PROJECT_ROOT}/addons" ]]; then
+    for addon_dir in "${PROJECT_ROOT}"/addons/*; do
+        if [[ -f "${addon_dir}/widget.json" ]]; then
+            echo "==> Packing addon widget: $(basename "${addon_dir}")"
+            "${PROJECT_ROOT}/scripts/shapeless-cli" pack-widget "${addon_dir}" --out "${OUT_DIR}/widgets"
+        fi
+    done
+fi
 
 if [[ "${CORE_ONLY}" -eq 1 ]]; then
     echo "==> Stripping optional widgets from core bundle (lean core distribution)..."

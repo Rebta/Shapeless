@@ -333,14 +333,19 @@ void main() {
             bg = texture(u_backdropTex, logicalToBackdropUv(p)).rgb;
         }
 
-        // DaVinci Fusion ColorCorrector grading
-        vec3 graded = clamp(bg * u_gain, 0.0, 1.0);
-        graded = clamp((graded - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+        // DaVinci Fusion ColorCorrector grading (gain < 1 darkens, gain > 1 lifts cleanly toward luminous light glass)
+        float lightLift = clamp(u_gain - 1.0, 0.0, 1.0);
+        vec3 graded = (u_gain <= 1.0)
+            ? clamp(bg * u_gain, 0.0, 1.0)
+            : mix(bg, vec3(1.0), lightLift * 0.72);
+        float contrastPivot = mix(0.5, 0.88, lightLift);
+        graded = clamp((graded - contrastPivot) * u_contrast + contrastPivot, 0.0, 1.0);
         graded = oklabSaturate(graded, clamp(u_saturation, 0.0, 2.5));
 
-        // 1. Base AutoTintAlpha slate tint (#19222D3D)
-        vec3 baseTintRgb = vec3(0.1333, 0.1765, 0.2392);
-        float baseTintAlpha = 0.0980;
+        // 1. Base AutoTintAlpha veil (dark slate in dark glass, soft pearl white in light glass)
+        float lightVeil = smoothstep(0.05, 0.35, lightLift);
+        vec3 baseTintRgb = mix(vec3(0.1333, 0.1765, 0.2392), vec3(0.95, 0.965, 0.99), lightVeil);
+        float baseTintAlpha = mix(0.0980, 0.24, lightVeil);
         vec3 tinted = mix(graded, baseTintRgb, adjustedTintStrength(baseTintAlpha, graded, baseTintRgb));
 
         // 2. Explicit widget glass tint (e.g. Music Player album-art jewel glass)

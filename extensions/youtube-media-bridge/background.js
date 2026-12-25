@@ -19,6 +19,55 @@ let gmailAtomState = null;
 let gmailDomState = null;
 let lastGmailPayload = null;
 let gmailSyncInFlight = false;
+let ytmVideoWallpaperConfig = null;
+
+function sendBinaryVideoChunkToDaemon(meta, bytes) {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !bytes || bytes.byteLength === 0) {
+    return false;
+  }
+  try {
+    const hdrBytes = new TextEncoder().encode(JSON.stringify(meta));
+    const total = 4 + hdrBytes.byteLength + bytes.byteLength;
+    const frame = new Uint8Array(total);
+    const dv = new DataView(frame.buffer);
+    dv.setUint32(0, hdrBytes.byteLength, false);
+    frame.set(hdrBytes, 4);
+    frame.set(bytes, 4 + hdrBytes.byteLength);
+    socket.send(frame.buffer);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function broadcastVideoConfigToYtmTabs(cfg) {
+  if (!cfg) return;
+  chrome.tabs.query({ url: ["https://music.youtube.com/*"] }, (tabs) => {
+    for (const tab of tabs || []) {
+      if (tab.id) {
+        chrome.tabs
+          .sendMessage(tab.id, {
+            type: "command",
+            tabId: tab.id,
+            action: "set_video_wallpaper_config",
+            enabled: Boolean(cfg.enabled),
+            targetHeight: Number(cfg.targetHeight || 720),
+            targetQuality: String(cfg.targetQuality || ""),
+          })
+          .catch(() => {});
+      }
+    }
+  });
+}
 
 function sendToDaemon(payload) {
   if (socket && socket.readyState === WebSocket.OPEN) {
@@ -390,6 +439,19 @@ function connectWebSocket() {
         syncAndPushGmail(true);
         return;
       }
+      if (msg.action === "set_video_wallpaper_config") {
+        ytmVideoWallpaperConfig = {
+          enabled: Boolean(msg.enabled),
+          targetHeight: Number(msg.targetHeight || 720),
+          targetQuality: String(msg.targetQuality || ""),
+        };
+        if (typeof msg.tabId === "number" && msg.tabId > 0) {
+          chrome.tabs.sendMessage(msg.tabId, msg).catch(() => {});
+        } else {
+          broadcastVideoConfigToYtmTabs(ytmVideoWallpaperConfig);
+        }
+        return;
+      }
       if (typeof msg.tabId === "number") {
         chrome.tabs.sendMessage(msg.tabId, msg).catch(() => {});
       }
@@ -414,10 +476,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return false;
 
   if (message.type === "tab_state" && sender.tab && typeof sender.tab.id === "number") {
+    const isNewTab = !tabStates.has(sender.tab.id);
     const state = { ...message.state, tabId: sender.tab.id };
     tabStates.set(sender.tab.id, state);
     if (!connected) connectWebSocket();
     sendToDaemon({ type: "state", ...state });
+    if (isNewTab && state.site === "youtube_music" && ytmVideoWallpaperConfig) {
+      chrome.tabs
+        .sendMessage(sender.tab.id, {
+          type: "command",
+          tabId: sender.tab.id,
+          action: "set_video_wallpaper_config",
+          ...ytmVideoWallpaperConfig,
+        })
+        .catch(() => {});
+    }
+    return false;
+  }
+
+  if (message.type === "ytm_video_chunk_b64" && sender.tab && typeof sender.tab.id === "number") {
+    if (!connected) connectWebSocket();
+    try {
+      const bytes = base64ToBytes(message.dataB64);
+      sendBinaryVideoChunkToDaemon(
+        {
+          type: "ytm_video_chunk",
+          tabId: sender.tab.id,
+          videoId: String(message.videoId || ""),
+          mimeType: String(message.mimeType || ""),
+          sbId: Number(message.sbId || 0),
+          seq: Number(message.seq || 0),
+          isInit: Boolean(message.isInit),
+        },
+        bytes
+      );
+    } catch (_err) {}
     return false;
   }
 

@@ -86,6 +86,7 @@ STATIC_MPRIS2_XML = """
 
 # Lower index = higher priority
 PLAYER_PRIORITY: tuple[str, ...] = (
+    "shapeless_storyboard",
     "spotify",
     "firefox",
     "mpv",
@@ -350,6 +351,8 @@ class MprisClient:
         self._active_proxy: Any = None
         self._active_player_iface: Any = None
         self._active_props_iface: Any = None
+        self._active_props_cb: Any = None
+        self._active_seeked_cb: Any = None
         self._poll_task: asyncio.Task[None] | None = None
         self._art_task: asyncio.Task[None] | None = None
         self._running: bool = False
@@ -483,14 +486,42 @@ class MprisClient:
                 pass
             player_props = _unwrap(await props_iface.call_get_all(MPRIS_PLAYER_IFACE))
 
+            if self._active_props_iface is not None and self._active_props_cb is not None:
+                try:
+                    self._active_props_iface.off_properties_changed(self._active_props_cb)
+                except Exception:
+                    pass
+            if self._active_player_iface is not None and self._active_seeked_cb is not None:
+                try:
+                    self._active_player_iface.off_seeked(self._active_seeked_cb)
+                except Exception:
+                    pass
+
             self._active_bus_name = best_name
             self._active_proxy = proxy
             self._active_player_iface = player_iface
             self._active_props_iface = props_iface
 
-            props_iface.on_properties_changed(self._on_properties_changed)
+            def _props_cb(
+                iface_name: str,
+                changed: dict[str, Any],
+                invalidated: list[str],
+                _bus: str = best_name,
+            ) -> None:
+                if _bus != self._active_bus_name:
+                    return
+                self._on_properties_changed(iface_name, changed, invalidated)
+
+            def _seeked_cb(pos_us: int, _bus: str = best_name) -> None:
+                if _bus != self._active_bus_name:
+                    return
+                self._on_seeked(pos_us)
+
+            self._active_props_cb = _props_cb
+            self._active_seeked_cb = _seeked_cb
+            props_iface.on_properties_changed(_props_cb)
             if hasattr(player_iface, "on_seeked"):
-                player_iface.on_seeked(self._on_seeked)
+                player_iface.on_seeked(_seeked_cb)
 
             self._apply_mpris_props(best_name, root_props, player_props)
             await self._emit_state()
@@ -511,6 +542,11 @@ class MprisClient:
         self._apply_mpris_props(self._active_bus_name, {}, unwrapped)
         if "PlaybackStatus" in unwrapped and self._active_bus_name in self._players:
             self._players[self._active_bus_name]["playback_status"] = self.state.playback_status
+            if self.state.playback_status != "Playing" and any(
+                b != self._active_bus_name and info.get("playback_status") == "Playing"
+                for b, info in self._players.items()
+            ):
+                asyncio.create_task(self._select_best_player())
         asyncio.create_task(self._emit_state())
 
     def _apply_mpris_props(
@@ -631,6 +667,11 @@ class MprisClient:
                             await self._active_props_iface.call_get_all(MPRIS_PLAYER_IFACE)
                         )
                         if isinstance(all_props, dict):
+                            # MPRIS2 spec: Position is only guaranteed fresh via Get("Position"),
+                            # NOT GetAll (Chromium/Helium often returns stale/0 Position in GetAll,
+                            # which caused a 1-second jump/flicker when synced to storyboards).
+                            if self.state.playback_status == "Playing" and "Position" in all_props:
+                                all_props = {k: v for k, v in all_props.items() if k != "Position"}
                             prev_sig = (
                                 self.state.playback_status,
                                 self.state.title,

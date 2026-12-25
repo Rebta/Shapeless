@@ -17,14 +17,22 @@ Item {
     height: 930
 
     readonly property bool svcAvailable: (typeof MarketService !== "undefined" && MarketService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens && ThemeTokens.accentColor)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
-    readonly property color bullColor: "#16A34A"
-    readonly property color bearColor: "#DC2626"
-    readonly property color textPrimary: "#F8FAFC"
-    readonly property color textSecondary: "#CBD5E1"
-    readonly property color textMuted: "#94A3B8"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens && ThemeTokens.accentColor)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color bullColor: isLightMode ? "#047857" : "#16A34A"
+    readonly property color bearColor: isLightMode ? "#B91C1C" : "#DC2626"
+    readonly property color bullText: isLightMode ? "#047857" : "#4ADE80"
+    readonly property color bullSoftText: isLightMode ? "#065F46" : "#86EFAC"
+    readonly property color bearText: isLightMode ? "#B91C1C" : "#F87171"
+    readonly property color bearSoftText: isLightMode ? "#991B1B" : "#FCA5A5"
+    readonly property color warnText: isLightMode ? "#B45309" : "#FBBF24"
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
 
     readonly property bool isCompact: svcAvailable ? Boolean(MarketService.isCompact) : false
     readonly property bool isExpanded: svcAvailable ? Boolean(MarketService.isExpanded) : false
@@ -87,8 +95,8 @@ Item {
     }
 
     function toneColor(tone) {
-        if (tone === "bull") return "#4ADE80"
-        if (tone === "bear") return "#F87171"
+        if (tone === "bull") return root.bullText
+        if (tone === "bear") return root.bearText
         if (tone === "accent") return root.accentColor
         return root.textMuted
     }
@@ -183,6 +191,10 @@ Item {
     onIsExpandedChanged: chartCanvas.requestPaint()
     onIsCompactChanged: chartCanvas.requestPaint()
     onAccentColorChanged: chartCanvas.requestPaint()
+    onIsLightModeChanged: {
+        chartCanvas.requestPaint()
+        equityCurveCanvas.requestPaint()
+    }
     onJournalStatsChanged: equityCurveCanvas.requestPaint()
     onJournalDraftChanged: applyDraftToForm()
 
@@ -366,7 +378,7 @@ Item {
                                       : (Number(root.journalStats.closed_count || 0) > 0
                                          ? ((expR >= 0 ? "+" : "") + expR.toFixed(2) + "R")
                                          : "--")
-                                color: (root.dataSource === "ctrader" || expR >= 0) ? "#4ADE80" : "#F87171"
+                                color: (root.dataSource === "ctrader" || expR >= 0) ? root.bullText : root.bearText
                                 font.pixelSize: 15
                                 font.bold: true
                             }
@@ -385,7 +397,7 @@ Item {
                                 text: root.dataSource === "ctrader"
                                       ? root.totalUnrealizedPnlText
                                       : ((rPnl >= 0 ? "+" : "") + rPnl.toFixed(0) + " " + String(root.journalStats.currency || "EUR"))
-                                color: (root.dataSource === "ctrader" ? root.totalUnrealizedPnl >= 0 : rPnl >= 0) ? "#4ADE80" : "#F87171"
+                                color: (root.dataSource === "ctrader" ? root.totalUnrealizedPnl >= 0 : rPnl >= 0) ? root.bullText : root.bearText
                                 font.pixelSize: 13
                                 font.bold: true
                             }
@@ -500,7 +512,7 @@ Item {
                             Text {
                                 readonly property real chg: Number(modelData.change_pct || 0)
                                 text: (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"
-                                color: chg >= 0 ? "#4ADE80" : "#F87171"
+                                color: chg >= 0 ? root.bullText : root.bearText
                                 font.pixelSize: 11
                                 font.bold: true
                             }
@@ -693,7 +705,7 @@ Item {
                                   : ((root.connectionMode === "TRADINGVIEW" || root.connectionMode === "YAHOO_FALLBACK")
                                      ? "LIVE"
                                      : root.connectionMode)
-                            color: parent.isErr ? "#F87171" : (parent.isGood ? "#4ADE80" : root.textMuted)
+                            color: parent.isErr ? root.bearText : (parent.isGood ? root.bullText : root.textMuted)
                             font.pixelSize: 10
                             font.bold: true
                         }
@@ -1009,7 +1021,7 @@ Item {
                             }
 
                             // Subtle horizontal gridlines
-                            ctx.strokeStyle = "rgba(255, 255, 255, 0.07)"
+                            ctx.strokeStyle = root.isLightMode ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.07)"
                             ctx.lineWidth = 1
                             for (var g = 1; g <= 3; g++) {
                                 var gy = (h / 4.0) * g
@@ -1030,9 +1042,9 @@ Item {
                                     var bandY = Math.max(0, yTop)
                                     var bandH = Math.max(3, Math.min(h, yBot) - bandY)
                                     var isRes = String(zn.kind) === "resistance"
-                                    ctx.fillStyle = isRes ? "rgba(248, 113, 113, 0.14)" : "rgba(74, 222, 128, 0.14)"
+                                    ctx.fillStyle = isRes ? (root.isLightMode ? "rgba(185, 28, 28, 0.14)" : "rgba(248, 113, 113, 0.14)") : (root.isLightMode ? "rgba(4, 120, 87, 0.14)" : "rgba(74, 222, 128, 0.14)")
                                     ctx.fillRect(0, bandY, w, bandH)
-                                    ctx.strokeStyle = isRes ? "rgba(248, 113, 113, 0.42)" : "rgba(74, 222, 128, 0.42)"
+                                    ctx.strokeStyle = isRes ? (root.isLightMode ? "rgba(185, 28, 28, 0.48)" : "rgba(248, 113, 113, 0.42)") : (root.isLightMode ? "rgba(4, 120, 87, 0.48)" : "rgba(74, 222, 128, 0.42)")
                                     ctx.lineWidth = 1
                                     var yMid = priceToY(Number(zn.mid))
                                     ctx.beginPath()
@@ -1048,7 +1060,7 @@ Item {
                                     ctx.setLineDash([4, 4])
                                     if (sl > minLow && sl < maxHigh) {
                                         var ySl = priceToY(sl)
-                                        ctx.strokeStyle = "rgba(248, 113, 113, 0.72)"
+                                        ctx.strokeStyle = root.isLightMode ? "rgba(185, 28, 28, 0.78)" : "rgba(248, 113, 113, 0.72)"
                                         ctx.lineWidth = 1.1
                                         ctx.beginPath()
                                         ctx.moveTo(0, ySl)
@@ -1057,7 +1069,7 @@ Item {
                                     }
                                     if (tp > minLow && tp < maxHigh) {
                                         var yTp = priceToY(tp)
-                                        ctx.strokeStyle = "rgba(74, 222, 128, 0.72)"
+                                        ctx.strokeStyle = root.isLightMode ? "rgba(4, 120, 87, 0.78)" : "rgba(74, 222, 128, 0.72)"
                                         ctx.lineWidth = 1.1
                                         ctx.beginPath()
                                         ctx.moveTo(0, yTp)
@@ -1186,7 +1198,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: root.connectionMode === "SETUP_REQUIRED" ? "settings_gear" : "info_pulse"
                                     size: 16
-                                    tint: root.connectionMode === "CONNECTING" ? root.accentColor : "#F87171"
+                                    tint: root.connectionMode === "CONNECTING" ? root.accentColor : root.bearText
                                 }
 
                                 Text {
@@ -1338,13 +1350,13 @@ Item {
                             spacing: 10
                             Text {
                                 text: "SL " + String(root.activeSetup.stop_text || "--")
-                                color: "#F87171"
+                                color: root.bearText
                                 font.pixelSize: 9
                                 font.bold: true
                             }
                             Text {
                                 text: "2R " + String(root.activeSetup.target_2r_text || "--")
-                                color: "#4ADE80"
+                                color: root.bullText
                                 font.pixelSize: 9
                                 font.bold: true
                             }
@@ -1577,12 +1589,12 @@ Item {
                                                     height: 18
                                                     radius: 9
                                                     variant: "chip"
-                                                    tintColor: Boolean(modelData.passed) ? "#4ADE80" : Qt.rgba(0, 0, 0, 0)
+                                                    tintColor: Boolean(modelData.passed) ? root.bullText : Qt.rgba(0, 0, 0, 0)
                                                     SvgIcon {
                                                         anchors.centerIn: parent
                                                         name: Boolean(modelData.passed) ? "check" : "close"
                                                         size: 10
-                                                        tint: Boolean(modelData.passed) ? "#4ADE80" : root.textMuted
+                                                        tint: Boolean(modelData.passed) ? root.bullText : root.textMuted
                                                     }
                                                 }
                                                 Text {
@@ -1651,11 +1663,11 @@ Item {
                                             height: 44
                                             radius: 9
                                             variant: "card"
-                                            tintColor: "#F87171"
+                                            tintColor: root.bearText
                                             Column {
                                                 anchors.centerIn: parent
-                                                Text { text: "INVALIDATION (SL)"; color: "#FCA5A5"; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
-                                                Text { text: String(root.activeSetup.stop_text || "--"); color: "#F87171"; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: "INVALIDATION (SL)"; color: root.bearSoftText; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: String(root.activeSetup.stop_text || "--"); color: root.bearText; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
                                             }
                                         }
                                         GlassSurface {
@@ -1663,11 +1675,11 @@ Item {
                                             height: 44
                                             radius: 9
                                             variant: "card"
-                                            tintColor: "#4ADE80"
+                                            tintColor: root.bullText
                                             Column {
                                                 anchors.centerIn: parent
-                                                Text { text: "TARGET 1 (2R)"; color: "#86EFAC"; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
-                                                Text { text: String(root.activeSetup.target_2r_text || "--"); color: "#4ADE80"; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: "TARGET 1 (2R)"; color: root.bullSoftText; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: String(root.activeSetup.target_2r_text || "--"); color: root.bullText; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
                                             }
                                         }
                                         GlassSurface {
@@ -1675,11 +1687,11 @@ Item {
                                             height: 44
                                             radius: 9
                                             variant: "card"
-                                            tintColor: "#4ADE80"
+                                            tintColor: root.bullText
                                             Column {
                                                 anchors.centerIn: parent
-                                                Text { text: "TARGET 2 (3R)"; color: "#86EFAC"; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
-                                                Text { text: String(root.activeSetup.target_3r_text || "--"); color: "#4ADE80"; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: "TARGET 2 (3R)"; color: root.bullSoftText; font.pixelSize: 8; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+                                                Text { text: String(root.activeSetup.target_3r_text || "--"); color: root.bullText; font.pixelSize: 13; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
                                             }
                                         }
                                     }
@@ -1704,14 +1716,14 @@ Item {
                                                 height: 24
                                                 radius: 7
                                                 variant: "chip"
-                                                tintColor: isRes ? "#F87171" : "#4ADE80"
+                                                tintColor: isRes ? root.bearText : root.bullText
                                                 RowLayout {
                                                     anchors.fill: parent
                                                     anchors.leftMargin: 8
                                                     anchors.rightMargin: 8
                                                     Text {
                                                         text: isRes ? "RES" : "SUP"
-                                                        color: isRes ? "#F87171" : "#4ADE80"
+                                                        color: isRes ? root.bearText : root.bullText
                                                         font.pixelSize: 9
                                                         font.bold: true
                                                         Layout.preferredWidth: 28
@@ -1763,7 +1775,7 @@ Item {
                                     text: (pnlVal >= 0 ? "+" : "") + pnlVal.toFixed(0)
                                           + " (" + Number(root.journalStats.realized_pnl_pct || 0).toFixed(1) + "%)"
                                           + " | 1R=" + Number(root.journalStats.one_r_amount || 100).toFixed(0)
-                                    color: pnlVal >= 0 ? "#4ADE80" : "#F87171"
+                                    color: pnlVal >= 0 ? root.bullText : root.bearText
                                     font.pixelSize: 10
                                     font.bold: true
                                 }
@@ -1820,10 +1832,10 @@ Item {
                                         model: [
                                             { label: "TRADES", val: Number(root.journalStats.closed_count || 0) + " (" + Number(root.journalStats.open_count || 0) + " open)", col: root.textPrimary },
                                             { label: "WIN RATE", val: Number(root.journalStats.closed_count || 0) > 0 ? (Number(root.journalStats.win_rate_pct || 0).toFixed(0) + "%") : "--", col: root.textPrimary },
-                                            { label: "EXPECTANCY", val: Number(root.journalStats.closed_count || 0) > 0 ? ((Number(root.journalStats.expectancy_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.expectancy_r || 0).toFixed(2) + "R") : "--", col: Number(root.journalStats.expectancy_r || 0) >= 0 ? "#4ADE80" : "#F87171" },
-                                            { label: "MAX DD", val: Number(root.journalStats.closed_count || 0) > 0 ? (Number(root.journalStats.max_drawdown_pct || 0).toFixed(1) + "%") : "--", col: "#FBBF24" },
-                                            { label: "RULES KEPT", val: Number(root.journalStats.rules_followed_count || 0) > 0 ? ((Number(root.journalStats.rules_followed_avg_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.rules_followed_avg_r || 0).toFixed(2) + "R") : "--", col: "#4ADE80" },
-                                            { label: "RULES BROKEN", val: Number(root.journalStats.rules_broken_count || 0) > 0 ? ((Number(root.journalStats.rules_broken_avg_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.rules_broken_avg_r || 0).toFixed(2) + "R") : "--", col: "#F87171" }
+                                            { label: "EXPECTANCY", val: Number(root.journalStats.closed_count || 0) > 0 ? ((Number(root.journalStats.expectancy_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.expectancy_r || 0).toFixed(2) + "R") : "--", col: Number(root.journalStats.expectancy_r || 0) >= 0 ? root.bullText : root.bearText },
+                                            { label: "MAX DD", val: Number(root.journalStats.closed_count || 0) > 0 ? (Number(root.journalStats.max_drawdown_pct || 0).toFixed(1) + "%") : "--", col: root.warnText },
+                                            { label: "RULES KEPT", val: Number(root.journalStats.rules_followed_count || 0) > 0 ? ((Number(root.journalStats.rules_followed_avg_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.rules_followed_avg_r || 0).toFixed(2) + "R") : "--", col: root.bullText },
+                                            { label: "RULES BROKEN", val: Number(root.journalStats.rules_broken_count || 0) > 0 ? ((Number(root.journalStats.rules_broken_avg_r || 0) >= 0 ? "+" : "") + Number(root.journalStats.rules_broken_avg_r || 0).toFixed(2) + "R") : "--", col: root.bearText }
                                         ]
                                         delegate: GlassSurface {
                                             required property var modelData
@@ -1878,7 +1890,7 @@ Item {
                                                 ctx.clearRect(0, 0, width, height)
                                                 var pts = (root.journalStats && root.journalStats.equity_curve) ? root.journalStats.equity_curve : []
                                                 if (!pts || pts.length < 2) {
-                                                    ctx.strokeStyle = "rgba(255,255,255,0.16)"
+                                                    ctx.strokeStyle = root.isLightMode ? "rgba(15, 23, 42, 0.20)" : "rgba(255,255,255,0.16)"
                                                     ctx.beginPath()
                                                     ctx.moveTo(0, height * 0.5)
                                                     ctx.lineTo(width, height * 0.5)
@@ -1897,7 +1909,7 @@ Item {
                                                 maxR += rng * 0.12
                                                 rng = maxR - minR
                                                 var zeroY = height - ((0 - minR) / rng) * height
-                                                ctx.strokeStyle = "rgba(255,255,255,0.16)"
+                                                ctx.strokeStyle = root.isLightMode ? "rgba(15, 23, 42, 0.20)" : "rgba(255,255,255,0.16)"
                                                 ctx.lineWidth = 1
                                                 ctx.beginPath()
                                                 ctx.moveTo(0, zeroY)
@@ -1905,7 +1917,7 @@ Item {
                                                 ctx.stroke()
 
                                                 var lastR = Number(pts[pts.length - 1].r_cum || 0)
-                                                ctx.strokeStyle = lastR >= 0 ? "#4ADE80" : "#F87171"
+                                                ctx.strokeStyle = (lastR >= 0 ? root.bullText : root.bearText).toString()
                                                 ctx.lineWidth = 2
                                                 ctx.beginPath()
                                                 for (var j = 0; j < pts.length; j++) {
@@ -1944,12 +1956,12 @@ Item {
                                                         implicitWidth: sEdgeTxt.implicitWidth + 10
                                                         radius: 6
                                                         variant: "chip"
-                                                        tintColor: Number(modelData.avg_r) >= 0 ? "#4ADE80" : "#F87171"
+                                                        tintColor: Number(modelData.avg_r) >= 0 ? root.bullText : root.bearText
                                                         Text {
                                                             id: sEdgeTxt
                                                             anchors.centerIn: parent
                                                             text: String(modelData.name).slice(0, 14) + " " + (Number(modelData.avg_r) >= 0 ? "+" : "") + Number(modelData.avg_r).toFixed(1) + "R"
-                                                            color: Number(modelData.avg_r) >= 0 ? "#4ADE80" : "#F87171"
+                                                            color: Number(modelData.avg_r) >= 0 ? root.bullText : root.bearText
                                                             font.pixelSize: 8
                                                             font.bold: true
                                                         }
@@ -1975,12 +1987,12 @@ Item {
                                                         implicitWidth: mEdgeTxt.implicitWidth + 10
                                                         radius: 6
                                                         variant: "chip"
-                                                        tintColor: Number(modelData.avg_r) >= 0 ? "#4ADE80" : "#F87171"
+                                                        tintColor: Number(modelData.avg_r) >= 0 ? root.bullText : root.bearText
                                                         Text {
                                                             id: mEdgeTxt
                                                             anchors.centerIn: parent
                                                             text: String(modelData.name).slice(0, 11) + " " + (Number(modelData.avg_r) >= 0 ? "+" : "") + Number(modelData.avg_r).toFixed(1) + "R"
-                                                            color: Number(modelData.avg_r) >= 0 ? "#4ADE80" : "#F87171"
+                                                            color: Number(modelData.avg_r) >= 0 ? root.bullText : root.bearText
                                                             font.pixelSize: 8
                                                             font.bold: true
                                                         }
@@ -2014,7 +2026,7 @@ Item {
                                         height: (String(modelData.why || "").length > 0 || String(modelData.lesson || "").length > 0) ? 54 : 38
                                         radius: 10
                                         variant: "card"
-                                        tintColor: isOpen ? root.accentColor : (rVal > 0 ? "#4ADE80" : "#F87171")
+                                        tintColor: isOpen ? root.accentColor : (rVal > 0 ? root.bullText : root.bearText)
 
                                         ColumnLayout {
                                             anchors.fill: parent
@@ -2044,13 +2056,13 @@ Item {
                                                 Text {
                                                     visible: !Boolean(modelData.plan)
                                                     text: "BROKE RULES"
-                                                    color: "#F87171"
+                                                    color: root.bearText
                                                     font.pixelSize: 8
                                                     font.bold: true
                                                 }
                                                 Text {
                                                     text: String(modelData.r_text || "OPEN") + (Boolean(modelData.has_r) ? (" (" + String(modelData.pnl_text) + ")") : "")
-                                                    color: Boolean(modelData.has_r) ? (rVal >= 0 ? "#4ADE80" : "#F87171") : root.accentColor
+                                                    color: Boolean(modelData.has_r) ? (rVal >= 0 ? root.bullText : root.bearText) : root.accentColor
                                                     font.pixelSize: 10
                                                     font.bold: true
                                                 }
@@ -2095,7 +2107,7 @@ Item {
                                                         anchors.centerIn: parent
                                                         name: "trash"
                                                         size: 11
-                                                        tint: "#FCA5A5"
+                                                        tint: root.bearSoftText
                                                     }
                                                     MouseArea {
                                                         id: delTradeMouse
@@ -2152,8 +2164,8 @@ Item {
                                         radius: 8
                                         variant: "pill"
                                         active: root.formDir > 0
-                                        tintColor: "#4ADE80"
-                                        Text { anchors.centerIn: parent; text: "LONG"; color: root.formDir > 0 ? "#4ADE80" : root.textMuted; font.pixelSize: 10; font.bold: true }
+                                        tintColor: root.bullText
+                                        Text { anchors.centerIn: parent; text: "LONG"; color: root.formDir > 0 ? root.bullText : root.textMuted; font.pixelSize: 10; font.bold: true }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.formDir = 1 }
                                     }
                                     GlassSurface {
@@ -2162,8 +2174,8 @@ Item {
                                         radius: 8
                                         variant: "pill"
                                         active: root.formDir < 0
-                                        tintColor: "#F87171"
-                                        Text { anchors.centerIn: parent; text: "SHORT"; color: root.formDir < 0 ? "#F87171" : root.textMuted; font.pixelSize: 10; font.bold: true }
+                                        tintColor: root.bearText
+                                        Text { anchors.centerIn: parent; text: "SHORT"; color: root.formDir < 0 ? root.bearText : root.textMuted; font.pixelSize: 10; font.bold: true }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.formDir = -1 }
                                     }
                                     MarketInput { id: formEntryInput; Layout.fillWidth: true; placeholder: "Entry price" }
@@ -2248,12 +2260,12 @@ Item {
                                         radius: 8
                                         variant: "pill"
                                         active: root.formFollowedRules
-                                        tintColor: root.formFollowedRules ? "#4ADE80" : "#F87171"
+                                        tintColor: root.formFollowedRules ? root.bullText : root.bearText
                                         Text {
                                             id: rulesLbl
                                             anchors.centerIn: parent
                                             text: root.formFollowedRules ? "Rules Followed" : "Broke Rules"
-                                            color: root.formFollowedRules ? "#4ADE80" : "#F87171"
+                                            color: root.formFollowedRules ? root.bullText : root.bearText
                                             font.pixelSize: 9
                                             font.bold: true
                                         }
@@ -2487,14 +2499,14 @@ Item {
                                     readonly property real pnlVal: Number(modelData.unrealized_pnl || 0)
 
                                     Text { text: String(modelData.symbol || ""); color: root.textPrimary; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 90 }
-                                    Text { text: String(modelData.side || ""); color: String(modelData.side) === "BUY" ? "#4ADE80" : "#F87171"; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 54 }
+                                    Text { text: String(modelData.side || ""); color: String(modelData.side) === "BUY" ? root.bullText : root.bearText; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 54 }
                                     Text { text: Number(modelData.lots || 0).toFixed(2); color: root.textPrimary; font.pixelSize: 11; Layout.preferredWidth: 54 }
                                     Text { text: Number(modelData.entry_price || 0).toFixed(2); color: root.textMuted; font.pixelSize: 11; Layout.preferredWidth: 90 }
                                     Text { Layout.fillWidth: true; text: Number(modelData.bid || 0).toFixed(2) + " / " + Number(modelData.ask || 0).toFixed(2); color: root.textMuted; font.pixelSize: 11; elide: Text.ElideRight }
                                     Text { text: (modelData.sl ? Number(modelData.sl).toFixed(1) : "-") + " / " + (modelData.tp ? Number(modelData.tp).toFixed(1) : "-"); color: root.textMuted; font.pixelSize: 11; Layout.preferredWidth: 140 }
                                     Text { text: Number(modelData.swap || 0).toFixed(2); color: root.textMuted; font.pixelSize: 11; Layout.preferredWidth: 64 }
                                     Text { text: Number(modelData.margin || 0).toFixed(2); color: root.textMuted; font.pixelSize: 11; Layout.preferredWidth: 74 }
-                                    Text { text: (pnlVal >= 0 ? "+" : "") + pnlVal.toFixed(2); color: pnlVal >= 0 ? "#4ADE80" : "#F87171"; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 86; horizontalAlignment: Text.AlignRight }
+                                    Text { text: (pnlVal >= 0 ? "+" : "") + pnlVal.toFixed(2); color: pnlVal >= 0 ? root.bullText : root.bearText; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 86; horizontalAlignment: Text.AlignRight }
                                 }
                             }
 
@@ -2575,7 +2587,7 @@ Item {
                                   ? ("uPNL " + root.totalUnrealizedPnlText)
                                   : root.connectionMode
                             color: root.dataSource === "ctrader"
-                                   ? (root.totalUnrealizedPnl >= 0 ? "#4ADE80" : "#F87171")
+                                   ? (root.totalUnrealizedPnl >= 0 ? root.bullText : root.bearText)
                                    : root.textMuted
                             font.pixelSize: 11
                             font.bold: true

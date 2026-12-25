@@ -93,9 +93,12 @@ Item {
         }
     }
 
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#E8C02E"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#E8C02E")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
 
     GlassSurface {
         id: tipPill
@@ -113,7 +116,7 @@ Item {
         variant: "card"
         tintColor: (uiStyle === "tactile_soft")
                    ? Qt.rgba(0, 0, 0, 0)
-                   : Qt.rgba(0.055, 0.070, 0.120, 0.90)
+                   : (tipHost.isLightMode ? Qt.rgba(0.96, 0.97, 0.99, 0.94) : Qt.rgba(0.055, 0.070, 0.120, 0.90))
         borderColorOverride: Qt.rgba(tipHost.accentColor.r, tipHost.accentColor.g, tipHost.accentColor.b, 0.45)
 
         onWidthChanged: if (tipHost._armed) tipHost.reposition()
@@ -124,7 +127,7 @@ Item {
             anchors.centerIn: parent
             width: Math.min(tipHost.maxWidth - 18, implicitWidth)
             text: tipHost.text
-            color: "#F8FAFC"
+            color: tipHost.isLightMode ? "#090E1A" : "#F8FAFC"
             font.pixelSize: 10
             font.weight: Font.Medium
             wrapMode: Text.WordWrap

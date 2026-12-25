@@ -30,6 +30,7 @@ packaging/arch/src/
 
 # Internal dev planning & heavy binary design exports (kept locally)
 design/
+recordings/
 docs/work-orders/
 docs/00-project-audit-and-risks.md
 

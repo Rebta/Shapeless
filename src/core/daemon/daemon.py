@@ -19,6 +19,7 @@ from core.daemon.spatial_manager import Rect, SpatialManager
 from core.daemon.theme_watcher import ThemeTokens
 from core.daemon.wallpaper_provider import WallpaperProvider
 from core.daemon.window_tracker import KWinWindowTrackerBridge
+from core.daemon.window_transparency import WindowTransparencyClassifier
 from core.paths import AppPaths, load_design_tokens
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,9 @@ class CoreDaemon:
         self.theme_tokens = ThemeTokens()
         self.wallpaper_provider = WallpaperProvider()
         self.window_tracker = KWinWindowTrackerBridge(self.handle_kwin_geometry_update)
+        self.window_transparency = WindowTransparencyClassifier()
+        self._apply_window_transparency_overrides()
+        self._compositor_transparency_provider: Any = None
 
         self.plugins: dict[str, WidgetPlugin] = {}
         self.services: dict[str, BaseWidgetService] = {}
@@ -77,6 +81,16 @@ class CoreDaemon:
         tmp.write_text(json.dumps(new_config, indent=2), encoding="utf-8")
         os.replace(tmp, self.config_path)
         self.config = new_config
+        self._apply_window_transparency_overrides()
+
+    def _apply_window_transparency_overrides(self) -> None:
+        sb_cfg = self.config.get("osu_storyboard") if isinstance(self.config, dict) else None
+        if not isinstance(sb_cfg, dict):
+            sb_cfg = {}
+        self.window_transparency.set_user_overrides(
+            transparent_apps=sb_cfg.get("transparent_apps") if isinstance(sb_cfg.get("transparent_apps"), list) else None,
+            opaque_apps=sb_cfg.get("opaque_apps") if isinstance(sb_cfg.get("opaque_apps"), list) else None,
+        )
 
     def _wire_core_subscriptions(self) -> None:
         self.keybinds.load_defaults_from_tokens()
@@ -154,6 +168,15 @@ class CoreDaemon:
                 logger.exception(
                     "Failed loading external widget package '%s'", pkg.manifest.package_id
                 )
+
+        # Ensure every plugin with a default_keybind (including external addons) is registered
+        for plugin in self.plugins.values():
+            if plugin.default_keybind and plugin.widget_id not in self.keybinds.shortcuts:
+                self.keybinds.register_shortcut(
+                    plugin.widget_id,
+                    plugin.display_name,
+                    plugin.default_keybind,
+                )
         return discovered
 
     async def handle_kwin_geometry_update(
@@ -179,6 +202,20 @@ class CoreDaemon:
                     }
                 continue
             external_entries.append(dict(r))
+
+        compositor_map: dict[str, dict[str, Any]] = {}
+        provider = self._compositor_transparency_provider
+        if callable(provider):
+            try:
+                raw_map = provider()
+                if isinstance(raw_map, dict):
+                    compositor_map = raw_map
+            except Exception:
+                compositor_map = {}
+
+        external_entries = self.window_transparency.annotate_entries(
+            external_entries, compositor_map=compositor_map
+        )
 
         self._window_entries = external_entries
         self._desktop_entries = desktop_entries

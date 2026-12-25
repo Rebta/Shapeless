@@ -17,9 +17,14 @@ Item {
     readonly property bool isUser: root.role === "user"
     readonly property int maxBubbleWidth: Math.max(160, Math.round(width * 0.84))
 
-    readonly property color accentTint: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-        ? ThemeTokens.accentColor
-        : "#E8C02E"
+    readonly property color accentTint: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+        ? WidgetHost.adaptiveAccent
+        : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+            ? ThemeTokens.accentColor
+            : "#E8C02E")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#E2E8F0"
 
     readonly property color outlineColor: isUser
         ? ((typeof ThemeTokens !== "undefined" && ThemeTokens)
@@ -80,7 +85,7 @@ Item {
                 id: bodyText
                 width: parent.width
                 text: root.messageText
-                color: "#F8FAFC"
+                color: root.textPrimary
                 font.pixelSize: 13
                 font.weight: Font.Normal
                 lineHeight: 1.25
@@ -120,7 +125,7 @@ Item {
                         Text {
                             id: artifactLabel
                             text: "Artifact"
-                            color: "#E2E8F0"
+                            color: root.textSecondary
                             font.pixelSize: 10
                             font.weight: Font.Medium
                             anchors.verticalCenter: parent.verticalCenter

@@ -349,6 +349,7 @@ class AIConfig:
     live_ctx_size: int = 16384
     cpu_ctx_size: int = 8192
     desktop_gpu_layers: int = 0  # 0 = auto (partial offload when Qwen3-TTS shares GPU, else 99)
+    enabled: bool = True
     ai_tier: str = "strong_hybrid"  # "none" | "light" | "medium_gpu" | "strong_hybrid"
     cloud_offload_enabled: bool = True
     hybrid_gpu_layers: int = 16
@@ -372,6 +373,11 @@ class AIConfig:
     discord_broadcast: bool = False
     discord_vc_listen: bool = False
     agy_cli: AgyCliConfig = field(default_factory=AgyCliConfig)
+
+    @property
+    def is_enabled(self) -> bool:
+        """True when integrated AI features are active (neither disabled nor tier 'none')."""
+        return bool(self.enabled and self.ai_tier != "none")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any] | None) -> AIConfig:
@@ -399,6 +405,7 @@ class AIConfig:
             "live_ctx_size": lambda v: max(2048, min(65536, int(v))),
             "cpu_ctx_size": lambda v: max(2048, min(32768, int(v))),
             "desktop_gpu_layers": lambda v: max(0, min(99, int(v))),
+            "enabled": bool,
             "ai_tier": lambda v: str(v).strip().lower() if str(v).strip().lower() in ("none", "light", "medium_gpu", "strong_hybrid") else defaults.ai_tier,
             "cloud_offload_enabled": bool,
             "hybrid_gpu_layers": lambda v: max(0, min(99, int(v))),
@@ -430,6 +437,12 @@ class AIConfig:
                 kwargs[f.name] = scalar_converters[f.name](section[f.name])
             else:
                 kwargs[f.name] = getattr(defaults, f.name)
+
+        # Keep legacy ai_tier="none" synced with explicit enabled flag
+        if ("enabled" not in section or section.get("enabled") is None) and kwargs.get("ai_tier") == "none":
+            kwargs["enabled"] = False
+        elif kwargs.get("enabled", True) and kwargs.get("ai_tier") == "none":
+            kwargs["ai_tier"] = "light"
 
         # Support Settings Hub key aliases when native keys are absent
         if "voice_mode" not in section and section.get("voice_input_mode") is not None:

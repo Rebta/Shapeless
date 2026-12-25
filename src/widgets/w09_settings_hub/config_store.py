@@ -360,6 +360,27 @@ def build_default_style_presets() -> dict[str, dict[str, Any]]:
     }
 
 
+def build_default_glass_mode_presets() -> dict[str, dict[str, Any]]:
+    """Return separate default Dark Glass and Light Glass optical profiles."""
+    base_glassy = build_default_style_presets()["glassy"]
+    light_glassy = dict(base_glassy)
+    light_glassy.update(
+        {
+            "glass_gain": 1.45,
+            "bg_blur": 0.16,
+            "edge_blur": 0.215,
+            "saturation": 1.35,
+            "contrast": 0.68,
+            "surface_color_hex": "#eef2f8",
+            "surface_opacity": 0.34,
+        }
+    )
+    return {
+        "dark": dict(base_glassy),
+        "light": light_glassy,
+    }
+
+
 def compute_effective_inner_radius_scale(
     wallpaper_radius_px: float, inner_radius_scale: float
 ) -> float:
@@ -405,11 +426,11 @@ def _normalize_single_style_preset(raw: Any, default_preset: dict[str, Any]) -> 
             _clamp_float(src.get("media_tint_intensity"), default_preset["media_tint_intensity"], 0.0, 1.0),
             2,
         ),
-        "glass_gain": round(_clamp_float(src.get("glass_gain"), default_preset["glass_gain"], 0.1, 1.0), 3),
+        "glass_gain": round(_clamp_float(src.get("glass_gain"), default_preset["glass_gain"], 0.1, 2.0), 3),
         "bg_blur": round(_clamp_float(src.get("bg_blur"), default_preset["bg_blur"], 0.0, 1.0), 3),
         "edge_blur": round(_clamp_float(src.get("edge_blur"), default_preset["edge_blur"], 0.0, 1.0), 3),
         "saturation": round(_clamp_float(src.get("saturation"), default_preset["saturation"], 0.5, 2.5), 2),
-        "contrast": round(_clamp_float(src.get("contrast"), default_preset["contrast"], 0.5, 2.0), 2),
+        "contrast": round(_clamp_float(src.get("contrast"), default_preset["contrast"], 0.25, 2.0), 2),
         "wallpaper_radius_px": _clamp_int(
             src.get("wallpaper_radius_px"), default_preset["wallpaper_radius_px"], 0, 40
         ),
@@ -574,11 +595,25 @@ def build_default_schedules() -> dict[str, dict[str, Any]]:
     return out
 
 
+def is_ai_features_enabled(config: dict[str, Any] | None) -> bool:
+    """Return True when integrated AI features are enabled in ``config``."""
+    if not isinstance(config, dict):
+        return True
+    ai_cfg = config.get("ai_companion")
+    if not isinstance(ai_cfg, dict):
+        return True
+    if "enabled" in ai_cfg and ai_cfg["enabled"] is not None:
+        return bool(ai_cfg["enabled"])
+    tier = str(ai_cfg.get("ai_tier", "strong_hybrid") or "strong_hybrid").strip().lower()
+    return tier != "none"
+
+
 def build_default_config() -> dict[str, Any]:
     """Return a fresh default configuration dictionary matching the V6 schema."""
     tokens = load_design_tokens()
     default_keybinds = dict(tokens.get("default_global_keybinds", {}))
     presets = build_default_style_presets()
+    glass_modes = build_default_glass_mode_presets()
     default_style_def = presets["tactile_soft"]
 
     return {
@@ -586,6 +621,7 @@ def build_default_config() -> dict[str, Any]:
         "layout_preset": "dev",
         "appearance": {
             "ui_style": "tactile_soft",
+            "glass_light_mode": False,
             "custom_theme_id": "",
             "glass_render_mode": default_style_def["glass_render_mode"],
             "media_tint_intensity": default_style_def["media_tint_intensity"],
@@ -608,6 +644,7 @@ def build_default_config() -> dict[str, Any]:
             "scale_factor_override": 0.0,
             "accent_override_hex": default_style_def["accent_override_hex"],
             "style_presets": copy.deepcopy(presets),
+            "glass_mode_presets": copy.deepcopy(glass_modes),
         },
         "enabled_widgets": build_default_enabled_widgets(),
         "widget_anchors": build_default_widget_anchors(),
@@ -651,6 +688,7 @@ def build_default_config() -> dict[str, Any]:
             ],
         },
         "ai_companion": {
+            "enabled": True,
             "ai_tier": "strong_hybrid",
             "cloud_offload_enabled": True,
             "hybrid_gpu_layers": 16,
@@ -722,6 +760,7 @@ def validate_and_normalize_config(
 
     ui_style_raw = str(app_in.get("ui_style", def_app["ui_style"])).strip().lower()
     ui_style = ui_style_raw if ui_style_raw in UI_STYLE_IDS else "tactile_soft"
+    glass_light_mode = bool(app_in.get("glass_light_mode", False))
 
     raw_presets = app_in.get("style_presets")
     presets_in = raw_presets if isinstance(raw_presets, dict) else {}
@@ -729,16 +768,32 @@ def validate_and_normalize_config(
     for sid in UI_STYLE_IDS:
         norm_presets[sid] = _normalize_single_style_preset(presets_in.get(sid), def_presets[sid])
 
+    def_glass_modes = build_default_glass_mode_presets()
+    raw_glass_modes = app_in.get("glass_mode_presets")
+    gm_in = raw_glass_modes if isinstance(raw_glass_modes, dict) else {}
+    norm_glass_modes: dict[str, dict[str, Any]] = {
+        "dark": _normalize_single_style_preset(gm_in.get("dark"), def_glass_modes["dark"]),
+        "light": _normalize_single_style_preset(gm_in.get("light"), def_glass_modes["light"]),
+    }
+
     # Active top-level keys take precedence and are mirrored into style_presets[ui_style]
     active_merged = dict(norm_presets[ui_style])
     for pk in STYLE_PRESET_KEYS:
         if pk in app_in:
             active_merged[pk] = app_in[pk]
-    active_norm = _normalize_single_style_preset(active_merged, def_presets[ui_style])
+    active_default = (
+        def_glass_modes["light" if glass_light_mode else "dark"]
+        if ui_style == "glassy"
+        else def_presets[ui_style]
+    )
+    active_norm = _normalize_single_style_preset(active_merged, active_default)
     norm_presets[ui_style] = dict(active_norm)
+    if ui_style == "glassy":
+        norm_glass_modes["light" if glass_light_mode else "dark"] = dict(active_norm)
 
     result["appearance"] = {
         "ui_style": ui_style,
+        "glass_light_mode": glass_light_mode,
         "custom_theme_id": str(app_in.get("custom_theme_id", "") or "").strip()[:64],
         "glass_render_mode": active_norm["glass_render_mode"],
         "media_tint_intensity": active_norm["media_tint_intensity"],
@@ -761,6 +816,7 @@ def validate_and_normalize_config(
         "scale_factor_override": round(scale_val, 2),
         "accent_override_hex": active_norm["accent_override_hex"],
         "style_presets": norm_presets,
+        "glass_mode_presets": norm_glass_modes,
     }
 
     # 1b. enabled_widgets (modular enable/disable per widget; preserves future widget IDs)
@@ -984,7 +1040,14 @@ def validate_and_normalize_config(
 
     ai_tier_raw = str(ai_in.get("ai_tier", def_ai["ai_tier"]) or def_ai["ai_tier"]).strip().lower()
     ai_tier = ai_tier_raw if ai_tier_raw in ("none", "light", "medium_gpu", "strong_hybrid") else def_ai["ai_tier"]
+    if "enabled" in ai_in and ai_in["enabled"] is not None:
+        ai_enabled = bool(ai_in["enabled"])
+    else:
+        ai_enabled = ai_tier != "none"
+    if ai_enabled and ai_tier == "none":
+        ai_tier = "light"
     result["ai_companion"] = {
+        "enabled": ai_enabled,
         "ai_tier": ai_tier,
         "cloud_offload_enabled": bool(ai_in.get("cloud_offload_enabled", def_ai["cloud_offload_enabled"])),
         "hybrid_gpu_layers": _clamp_int(ai_in.get("hybrid_gpu_layers"), def_ai["hybrid_gpu_layers"], 0, 99),
@@ -1014,6 +1077,9 @@ def validate_and_normalize_config(
         ),
         "avatar_pack": avatar_pack,
     }
+
+    if not ai_enabled:
+        result["enabled_widgets"]["07_ai_assistant"] = False
 
     return result
 
@@ -1222,9 +1288,30 @@ class TrayMenuController:
             except Exception:
                 logger.debug("Tray get_widget_states failed", exc_info=True)
 
+        if self._widgets_submenu is not None:
+            try:
+                from PySide6.QtGui import QAction
+
+                for wid in states:
+                    if wid in self._widget_actions or wid == "09_settings_hub":
+                        continue
+                    meta = WIDGET_METADATA.get(wid, {})
+                    name = str(meta.get("name") or WIDGET_LABELS.get(wid, wid.replace("ext_", "").replace("_", " ").title()))
+                    icon_name = str(meta.get("icon", "image" if "storyboard" in wid else "sparkle"))
+                    w_act = QAction(self._load_icon(icon_name), name, self._widgets_submenu)
+                    w_act.setCheckable(True)
+                    w_act.triggered.connect(
+                        lambda _checked=False, target_wid=wid: self._invoke_toggle_widget(target_wid)
+                    )
+                    self._widgets_submenu.addAction(w_act)
+                    self._widget_actions[wid] = w_act
+                    self._actions.append(w_act)
+            except Exception:
+                logger.debug("Could not dynamically append external widget to tray", exc_info=True)
+
         for wid, act in self._widget_actions.items():
             meta = WIDGET_METADATA.get(wid, {})
-            base_name = str(meta.get("name") or WIDGET_LABELS.get(wid, wid))
+            base_name = str(meta.get("name") or WIDGET_LABELS.get(wid, wid.replace("ext_", "").replace("_", " ").title()))
             slot = str(meta.get("slot", ""))
             st = states.get(wid, {})
             is_enabled = bool(st.get("enabled", True))

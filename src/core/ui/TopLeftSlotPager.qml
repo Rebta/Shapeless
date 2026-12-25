@@ -12,9 +12,11 @@ Item {
         { widget_id: "04_steam_releases", active: false, has_pulse: false, urgent: false },
         { widget_id: "08_mailbox_notifications", active: false, has_pulse: false, urgent: false }
     ]
-    property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                ? ThemeTokens.accentColor
-                                : "#e8c02e"
+    property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                ? WidgetHost.adaptiveAccent
+                                : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                   ? ThemeTokens.accentColor
+                                   : "#e8c02e")
 
     readonly property bool hostClusterManaged: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.clusterManaged === true)
     readonly property var effectiveSlots: hostClusterManaged
@@ -81,7 +83,9 @@ Item {
                                   ? "#EF4444"
                                   : (modelData.has_pulse
                                      ? Qt.lighter(root.accentColor, 1.15)
-                                     : Qt.rgba(1.0, 1.0, 1.0, 0.34)))
+                                     : (pill.hostIsLightMode
+                                        ? Qt.rgba(0.06, 0.09, 0.16, 0.28)
+                                        : Qt.rgba(1.0, 1.0, 1.0, 0.34))))
 
                         SequentialAnimation on opacity {
                             running: Boolean(modelData.has_pulse) && !Boolean(modelData.active)

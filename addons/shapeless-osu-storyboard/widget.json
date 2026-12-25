@@ -1,0 +1,21 @@
+{
+  "api_version": 1,
+  "widget_id": "ext_osu_storyboard",
+  "package_id": "shapeless-osu-storyboard",
+  "name": "osu! Storyboard Wallpaper",
+  "version": "1.0.0",
+  "author": "Rebta",
+  "description": "GPU-accelerated osu! beatmap storyboard desktop wallpaper with osu!lazer & folder/.osz indexing and selective YouTube Music / Spotify / Deezer media interception.",
+  "qml_entry": "qml/Main.qml",
+  "default_anchor": "bottom_right",
+  "slot_group": null,
+  "default_keybind": "Meta+Alt+B",
+  "expanded_size": [480, 468],
+  "compact_size": [368, 112],
+  "surface_size": [480, 468],
+  "service_entry": "osu_storyboard_backend:register_widget",
+  "icon": "assets/icon.svg",
+  "python_deps": ["PyOpenGL", "Pillow"],
+  "permissions": ["dbus", "filesystem"],
+  "api_setup_schema": []
+}

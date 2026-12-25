@@ -236,8 +236,11 @@ void main() {
     float noiseRaw = ign(gl_FragCoord.xy) - 0.5;
     float dither = noiseRaw / 255.0;
 
-    float tintChroma = max(u_tintColor.r, max(u_tintColor.g, u_tintColor.b))
-                     - min(u_tintColor.r, min(u_tintColor.g, u_tintColor.b));
+    vec3 tintRgb = (u_tintColor.a > 0.001) ? clamp(u_tintColor.rgb / u_tintColor.a, 0.0, 1.0) : vec3(0.0);
+    vec3 surfaceRgb = (u_surfaceColor.a > 0.001) ? clamp(u_surfaceColor.rgb / u_surfaceColor.a, 0.0, 1.0) : vec3(0.0);
+
+    float tintChroma = max(tintRgb.r, max(tintRgb.g, tintRgb.b))
+                     - min(tintRgb.r, min(tintRgb.g, tintRgb.b));
     float chromaGate = smoothstep(0.05, 0.20, tintChroma);
 
     vec3 outlined = vec3(0.0);
@@ -246,16 +249,18 @@ void main() {
     if (mode == 2) {
         vec3 bgFlat = texture(wallpaperTex, clampUv(uv)).rgb;
         float surfA = clamp(u_surfaceColor.a, 0.65, 1.0);
-        vec3 baseCol = mix(bgFlat, u_surfaceColor.rgb, surfA);
-        baseCol = mix(baseCol, u_tintColor.rgb, clamp(u_tintColor.a * chromaGate * 0.35, 0.0, 0.28));
+        vec3 baseCol = mix(bgFlat, surfaceRgb, surfA);
+        baseCol = mix(baseCol, tintRgb, clamp(u_tintColor.a * chromaGate * 0.35, 0.0, 0.28));
         float hairline = exp(-(edgeDist * edgeDist) / 1.4) * shapeAlpha;
         float topEdge = (1.0 - smoothstep(0.0, 2.2, max(0.0, p.y - activeRect.y))) * shapeAlpha;
-        outlined = mix(baseCol, vec3(1.0), clamp(hairline * 0.14 + topEdge * 0.09, 0.0, 0.30));
+        float baseLum = dot(baseCol, vec3(0.299, 0.587, 0.114));
+        vec3 lineCol = (baseLum > 0.52) ? vec3(0.08, 0.11, 0.18) : vec3(1.0);
+        outlined = mix(baseCol, lineCol, clamp(hairline * 0.16 + topEdge * 0.09, 0.0, 0.30));
     } else if (mode == 3) {
         vec3 bgSoft = texture(wallpaperTex, clampUv(uv)).rgb;
         float surfA = clamp(u_surfaceColor.a, 0.85, 1.0);
-        vec3 baseCol = mix(bgSoft, u_surfaceColor.rgb, surfA);
-        baseCol = mix(baseCol, u_tintColor.rgb, clamp(u_tintColor.a * chromaGate * 0.24, 0.0, 0.20));
+        vec3 baseCol = mix(bgSoft, surfaceRgb, surfA);
+        baseCol = mix(baseCol, tintRgb, clamp(u_tintColor.a * chromaGate * 0.24, 0.0, 0.20));
         float diagLight = clamp((-nPos.x - nPos.y) * 0.5, -1.0, 1.0);
         float pillowWidth = mix(12.0, 30.0, neuro);
         float pillowEdge = 1.0 - smoothstep(0.0, pillowWidth, edgeDist);
@@ -272,8 +277,8 @@ void main() {
         vec3 bg = texture(wallpaperTex, clampUv(uv)).rgb;
         vec3 graded = clamp(bg * mix(0.82, 1.0, u_gain * 0.5), 0.0, 1.0);
         float surfA = clamp(u_surfaceColor.a, 0.15, 0.85);
-        vec3 frosted = mix(graded, u_surfaceColor.rgb, surfA);
-        frosted = mix(frosted, u_tintColor.rgb, clamp(u_tintColor.a * chromaGate * 0.45, 0.0, 0.42));
+        vec3 frosted = mix(graded, surfaceRgb, surfA);
+        frosted = mix(frosted, tintRgb, clamp(u_tintColor.a * chromaGate * 0.45, 0.0, 0.42));
         if (neuro > 0.01) {
             float pillowW = mix(14.0, 38.0, neuro);
             float pEdge = 1.0 - smoothstep(0.0, pillowW, edgeDist);
@@ -324,16 +329,21 @@ void main() {
             bg = texture(wallpaperTex, clampUv(uv)).rgb;
         }
 
-        vec3 graded = clamp(bg * u_gain, 0.0, 1.0);
-        graded = clamp((graded - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+        float lightLift = clamp(u_gain - 1.0, 0.0, 1.0);
+        vec3 graded = (u_gain <= 1.0)
+            ? clamp(bg * u_gain, 0.0, 1.0)
+            : mix(bg, vec3(1.0), lightLift * 0.72);
+        float contrastPivot = mix(0.5, 0.88, lightLift);
+        graded = clamp((graded - contrastPivot) * u_contrast + contrastPivot, 0.0, 1.0);
         graded = oklabSaturate(graded, clamp(u_saturation, 0.0, 2.5));
 
-        vec3 baseTintRgb = vec3(0.1333, 0.1765, 0.2392);
-        float baseTintAlpha = 0.0980;
+        float lightVeil = smoothstep(0.05, 0.35, lightLift);
+        vec3 baseTintRgb = mix(vec3(0.1333, 0.1765, 0.2392), vec3(0.95, 0.965, 0.99), lightVeil);
+        float baseTintAlpha = mix(0.0980, 0.24, lightVeil);
         vec3 tinted = mix(graded, baseTintRgb, adjustedTintStrength(baseTintAlpha, graded, baseTintRgb));
 
         float customTintMix = u_tintColor.a * mix(0.28, 0.96, chromaGate);
-        vec3 jewelTint = oklabSaturate(u_tintColor.rgb, mix(1.0, 1.28, chromaGate));
+        vec3 jewelTint = oklabSaturate(tintRgb, mix(1.0, 1.28, chromaGate));
         tinted = mix(tinted, jewelTint, clamp(customTintMix, 0.0, 0.72));
 
         float edgeBand = max(bandWidth * (0.22 + 0.16 * neuro), 0.1);

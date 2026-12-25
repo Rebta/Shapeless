@@ -29,13 +29,16 @@ Item {
     readonly property string dateSubtitle: hasService ? ClockService.dateSubtitle : ""
     readonly property var taskList: hasService ? ClockService.tasks : []
 
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
-    readonly property color textPrimary: "#F8FAFC"
-    readonly property color textMuted: "#94A3B8"
-    readonly property color surfaceSubtle: Qt.rgba(1.0, 1.0, 1.0, 0.08)
-    readonly property color surfaceBorder: Qt.rgba(1.0, 1.0, 1.0, 0.16)
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
+    readonly property color surfaceSubtle: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.07) : Qt.rgba(1.0, 1.0, 1.0, 0.08)
+    readonly property color surfaceBorder: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.16)
 
     property bool mitosisOpen: false
     property bool _windowWasActive: false
@@ -179,6 +182,7 @@ Item {
                     variant: "card"
                     onNeuroAmountChanged: w1GaugeCanvas.requestPaint()
                     onUiStyleChanged: w1GaugeCanvas.requestPaint()
+                    onHostIsLightModeChanged: w1GaugeCanvas.requestPaint()
                 }
 
                 // Layer 2: Carved recessed circular track groove
@@ -208,16 +212,16 @@ Item {
                         var startAngle = -Math.PI / 2
                         var progress = Math.max(0.0, Math.min(1.0, root.gaugeProgress))
                         var isBreak = (root.phase === "SHORT_BREAK" || root.phase === "LONG_BREAK")
-                        var arcCol = isBreak ? Qt.color("#38BDF8") : Qt.color(root.accentColor)
+                        var arcCol = isBreak ? Qt.color(root.isLightMode ? "#0369A1" : "#38BDF8") : Qt.color(root.accentColor)
                         var neuro = w1DialOuter.neuroAmount
 
-                        // Subtle base groove highlight (lighter when neumorphic since carved groove carries depth)
+                        // Subtle base groove highlight (adapts cleanly to dark & light modes)
                         ctx.beginPath()
                         ctx.arc(cx, cy, radius, 0, Math.PI * 2, false)
                         ctx.lineWidth = strokeW
-                        ctx.strokeStyle = (neuro > 0.05)
-                                          ? "rgba(255, 255, 255, 0.05)"
-                                          : "rgba(255, 255, 255, 0.14)"
+                        ctx.strokeStyle = root.isLightMode
+                                          ? ((neuro > 0.05) ? "rgba(15, 23, 42, 0.06)" : "rgba(15, 23, 42, 0.14)")
+                                          : ((neuro > 0.05) ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.14)")
                         ctx.stroke()
 
                         if (progress > 0.001) {
@@ -426,7 +430,7 @@ Item {
 
                                 Text {
                                     text: root.isRunning ? "PAUSE" : "START"
-                                    color: "#F8FAFC"
+                                    color: root.textPrimary
                                     font.pixelSize: 12
                                     font.bold: true
                                     anchors.verticalCenter: parent.verticalCenter
@@ -577,7 +581,7 @@ Item {
                             var startAngle = -Math.PI / 2
                             var progress = Math.max(0.0, Math.min(1.0, root.gaugeProgress))
                             var isBreak = (root.phase === "SHORT_BREAK" || root.phase === "LONG_BREAK")
-                            var arcCol = isBreak ? Qt.color("#38BDF8") : Qt.color(root.accentColor)
+                            var arcCol = isBreak ? Qt.color(root.isLightMode ? "#0369A1" : "#38BDF8") : Qt.color(root.accentColor)
 
                             ctx.beginPath()
                             ctx.arc(cx, cy, radius, 0, Math.PI * 2, false)

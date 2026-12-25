@@ -41,6 +41,7 @@ from widgets.w09_settings_hub.config_store import (
     ConfigStore,
     build_default_style_presets,
     compute_effective_inner_radius_scale,
+    is_ai_features_enabled,
     spot_key,
     validate_and_normalize_config,
 )
@@ -108,6 +109,10 @@ class SetupWizardBridge(QObject):
     def aiTiers(self) -> list[dict[str, Any]]:  # noqa: N802
         return [t.to_dict() for t in self._owner.ai_tiers]
 
+    @Property(bool, notify=stateChanged)
+    def aiFeaturesEnabled(self) -> bool:  # noqa: N802
+        return is_ai_features_enabled(self._owner.config)
+
     @Property(str, notify=stateChanged)
     def selectedAiTier(self) -> str:  # noqa: N802
         return str(self._owner.config["ai_companion"].get("ai_tier", "none"))
@@ -123,6 +128,10 @@ class SetupWizardBridge(QObject):
     @Property("QVariantMap", notify=stateChanged)
     def agyStatus(self) -> dict[str, Any]:  # noqa: N802
         return dict(self._owner.agy_status)
+
+    @Slot(bool)
+    def setAiFeaturesEnabled(self, enabled: bool) -> None:  # noqa: N802
+        self._owner.set_ai_features_enabled(bool(enabled))
 
     @Slot(str)
     def selectAiTier(self, tier_id: str) -> None:  # noqa: N802
@@ -439,6 +448,7 @@ class SetupWizardService:
 
     def _apply_tier_values(self, tier: TierEvaluation) -> None:
         ai_cfg = dict(self.config["ai_companion"])
+        ai_cfg["enabled"] = tier.tier_id != "none"
         ai_cfg["ai_tier"] = tier.tier_id
         ai_cfg["hybrid_gpu_layers"] = tier.gpu_layers
         ai_cfg["hybrid_cpu_threads"] = tier.cpu_threads
@@ -449,6 +459,22 @@ class SetupWizardService:
         en["07_ai_assistant"] = tier.tier_id != "none"
         self.config["enabled_widgets"] = en
         self.config = validate_and_normalize_config(self.config)
+
+    def set_ai_features_enabled(self, enabled: bool) -> None:
+        if not enabled:
+            self.select_ai_tier("none")
+            return
+        if is_ai_features_enabled(self.config):
+            return
+        candidates = [t for t in self.ai_tiers if t.tier_id != "none" and t.available]
+        chosen = next((t for t in candidates if t.recommended), None)
+        if chosen is None and candidates:
+            chosen = candidates[0]
+        if chosen is None:
+            self.status_banner = "No AI tier is supported on this hardware."
+            self.bridge.stateChanged.emit()
+            return
+        self.select_ai_tier(chosen.tier_id)
 
     def select_ai_tier(self, tier_id: str) -> bool:
         tier = next((t for t in self.ai_tiers if t.tier_id == str(tier_id).strip().lower()), None)
@@ -590,7 +616,7 @@ class SetupWizardService:
         if preset is None:
             return
         self.config["layout_preset"] = pid
-        ai_enabled = self.config["ai_companion"].get("ai_tier", "none") != "none"
+        ai_enabled = is_ai_features_enabled(self.config)
         en = dict(self.config.get("enabled_widgets", {}))
         for wid, flag in preset["enabled"].items():
             en[wid] = bool(flag and ai_enabled) if wid == "07_ai_assistant" else bool(flag)
@@ -604,8 +630,13 @@ class SetupWizardService:
         self.bridge.stateChanged.emit()
 
     def set_widget_enabled(self, widget_id: str, enabled: bool) -> None:
+        wid = str(widget_id)
+        if wid == "07_ai_assistant" and enabled and not is_ai_features_enabled(self.config):
+            self.set_ai_features_enabled(True)
+            if not is_ai_features_enabled(self.config):
+                return
         en = dict(self.config.get("enabled_widgets", {}))
-        en[str(widget_id)] = bool(enabled)
+        en[wid] = bool(enabled)
         self.config["enabled_widgets"] = en
         self.config["layout_preset"] = "custom"
         self.config = validate_and_normalize_config(self.config)

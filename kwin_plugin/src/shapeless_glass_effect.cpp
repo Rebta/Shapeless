@@ -10,6 +10,7 @@
 #include "opengl/glshadermanager.h"
 #include "opengl/glutils.h"
 #include "opengl/glvertexbuffer.h"
+#include "scene/surfaceitem.h"
 #include "scene/windowitem.h"
 #include "wayland/surface.h"
 
@@ -39,7 +40,7 @@ namespace KWin
 namespace
 {
 
-constexpr QLatin1StringView kPluginVersion("1.2.0");
+constexpr QLatin1StringView kPluginVersion("1.3.0");
 constexpr QLatin1StringView kDBusPath("/ShapelessGlass");
 
 QByteArray readQrcText(const QString &path)
@@ -81,6 +82,11 @@ QString ShapelessGlassDBusEndpoint::version() const
 QString ShapelessGlassDBusEndpoint::statusJson() const
 {
     return m_effect ? m_effect->buildStatusJson() : QStringLiteral("{}");
+}
+
+QString ShapelessGlassDBusEndpoint::windowTransparencyJson() const
+{
+    return m_effect ? m_effect->buildWindowTransparencyJson() : QStringLiteral("{}");
 }
 
 void ShapelessGlassDBusEndpoint::clearAll()
@@ -549,6 +555,66 @@ QString ShapelessGlassEffect::buildStatusJson() const
     obj.insert(QStringLiteral("matched_windows"), matchedArr);
 
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+
+QString ShapelessGlassEffect::buildWindowTransparencyJson() const
+{
+    auto regionArea = [](const RegionF &reg, const RectF &bounds) -> double {
+        if (reg.isEmpty() || bounds.width() <= 0.0 || bounds.height() <= 0.0) {
+            return 0.0;
+        }
+        const RegionF clipped = reg.intersected(bounds);
+        double area = 0.0;
+        for (const RectF &r : clipped.rects()) {
+            if (r.width() > 0.0 && r.height() > 0.0) {
+                area += r.width() * r.height();
+            }
+        }
+        return area;
+    };
+
+    QJsonObject out;
+    const auto windows = effects->stackingOrder();
+    for (EffectWindow *w : windows) {
+        if (!w || w->isDeleted() || w->isDesktop() || w->isDock() || w->isMinimized()) {
+            continue;
+        }
+        const QString winId = w->internalId().toString();
+        if (winId.isEmpty()) {
+            continue;
+        }
+        const double opacity = static_cast<double>(w->opacity());
+        double alphaMul = 1.0;
+        bool hasAlpha = true;
+        double opaqueRatio = 0.0;
+        double blurRatio = 0.0;
+
+        if (const SurfaceInterface *surf = w->surface()) {
+            alphaMul = surf->alphaMultiplier();
+            const QSizeF ssz = surf->size();
+            const double totalArea = ssz.width() * ssz.height();
+            if (totalArea > 1.0) {
+                const RectF bounds(0.0, 0.0, ssz.width(), ssz.height());
+                opaqueRatio = std::clamp(regionArea(surf->opaque(), bounds) / totalArea, 0.0, 1.0);
+                blurRatio = std::clamp(regionArea(surf->blurRegion(), bounds) / totalArea, 0.0, 1.0);
+            }
+        }
+        if (const WindowItem *wi = w->windowItem()) {
+            if (const SurfaceItem *si = wi->surfaceItem()) {
+                hasAlpha = si->hasAlphaChannel();
+            }
+        }
+
+        QJsonObject entry;
+        entry.insert(QStringLiteral("opacity"), std::round(opacity * 1000.0) / 1000.0);
+        entry.insert(QStringLiteral("alpha_multiplier"), std::round(alphaMul * 1000.0) / 1000.0);
+        entry.insert(QStringLiteral("has_alpha"), hasAlpha);
+        entry.insert(QStringLiteral("opaque_ratio"), std::round(opaqueRatio * 1000.0) / 1000.0);
+        entry.insert(QStringLiteral("blur_ratio"), std::round(blurRatio * 1000.0) / 1000.0);
+        out.insert(winId, entry);
+    }
+
+    return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 void ShapelessGlassEffect::prePaintScreen(ScreenPrePaintData &data)

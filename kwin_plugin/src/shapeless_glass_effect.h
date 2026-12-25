@@ -68,6 +68,7 @@ public:
 public Q_SLOTS:
     Q_SCRIPTABLE QString version() const;
     Q_SCRIPTABLE QString statusJson() const;
+    Q_SCRIPTABLE QString windowTransparencyJson() const;
     Q_SCRIPTABLE void clearAll();
     Q_SCRIPTABLE void removeWindow(const QString &widgetId);
     Q_SCRIPTABLE void setWindowGlass(const QString &widgetId, const QString &stateJson);
@@ -108,6 +109,7 @@ public:
     void removeWindowConfig(const QString &widgetId);
     void clearAllConfigs();
     QString buildStatusJson() const;
+    QString buildWindowTransparencyJson() const;
 
 private Q_SLOTS:
     void onWindowDeleted(KWin::EffectWindow *w);

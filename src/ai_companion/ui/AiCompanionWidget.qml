@@ -16,9 +16,15 @@ Item {
     readonly property var bridge: (typeof AiCompanionBridge !== "undefined" && AiCompanionBridge)
                                   ? AiCompanionBridge
                                   : null
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#E8C02E"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#E8C02E")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#E2E8F0"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
     readonly property color inputFillColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
                                             ? ThemeTokens.aiInputFill
                                             : Qt.rgba(24 / 255.0, 24 / 255.0, 42 / 255.0, 218 / 255.0)
@@ -419,7 +425,7 @@ Item {
                             id: promptInput
                             anchors.fill: parent
                             verticalAlignment: TextInput.AlignVCenter
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             selectionColor: root.accentColor
                             font.pixelSize: 13
                             clip: true
@@ -562,7 +568,7 @@ Item {
                     Text {
                         width: parent.width - 18 - (root.artifactPrimaryLink !== "" ? 58 : 0) - 52 - 64 - (root.artifactPrimaryLink !== "" ? 50 : 40)
                         text: root.artifactTitle
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
@@ -584,7 +590,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: "Open"
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                         }
@@ -622,7 +628,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: root.artifactShowRaw ? "Rich" : "Raw"
-                            color: "#E2E8F0"
+                            color: root.textSecondary
                             font.pixelSize: 10
                             font.weight: Font.Medium
                         }
@@ -734,7 +740,7 @@ Item {
                             wrapMode: TextEdit.Wrap
                             textFormat: root.artifactShowRaw ? TextEdit.PlainText : TextEdit.RichText
                             text: root.artifactShowRaw ? root.artifactMarkdown : root.artifactHtml
-                            color: "#E2E8F0"
+                            color: root.textSecondary
                             font.family: root.artifactShowRaw ? "monospace" : ""
                             font.pixelSize: 12
                             onLinkActivated: function(link) {
@@ -815,7 +821,7 @@ Item {
                     }
                     Text {
                         text: root.telemetry.active_model || "Qwen 3.5 4B"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                         width: 225
@@ -824,7 +830,7 @@ Item {
                     }
                     Text {
                         text: (root.telemetry.vram_mb || 0) + " / " + (root.telemetry.vram_total_mb || 4096) + " MB"
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignRight
                         width: parent.width - 225 - 21
@@ -847,7 +853,7 @@ Item {
                     Text {
                         text: String(root.telemetry.mic_mode || "vad").toUpperCase()
                               + " " + (root.micState !== "off" ? root.micState : "ready")
-                        color: "#E2E8F0"
+                        color: root.textSecondary
                         font.pixelSize: 11
                         width: 170
                         elide: Text.ElideRight
@@ -855,7 +861,7 @@ Item {
                     }
                     Text {
                         text: "Memory: " + (root.telemetry.dream_state || "Idle")
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignRight
                         width: parent.width - 170 - 21
@@ -880,7 +886,7 @@ Item {
                         text: root.activeCloudJob
                               ? ("Cloud: " + (root.activeCloudJob.label || root.activeCloudJob.tool_name))
                               : "Cloud: Idle"
-                        color: root.activeCloudJob ? "#FDE68A" : "#94A3B8"
+                        color: root.activeCloudJob ? "#FDE68A" : root.textMuted
                         font.pixelSize: 11
                         width: parent.width - 21 - (root.activeCloudJob ? 24 : 0)
                         elide: Text.ElideRight
@@ -1002,7 +1008,7 @@ Item {
                         visible: root.currentEmote !== "neutral"
                         width: parent.width
                         text: root.currentEmote.toUpperCase()
-                        color: "#CBD5E1"
+                        color: root.textSecondary
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }

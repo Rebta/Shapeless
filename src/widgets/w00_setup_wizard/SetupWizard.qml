@@ -12,11 +12,14 @@ Item {
     implicitHeight: 680
 
     readonly property bool hasSvc: (typeof SetupService !== "undefined" && SetupService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor : "#e8c02e"
-    readonly property color textPrimary: "#F8FAFC"
-    readonly property color textSecondary: "#CBD5E1"
-    readonly property color textMuted: "#94A3B8"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
     readonly property color okGreen: "#22C55E"
     readonly property color warnAmber: "#F59E0B"
     readonly property color lockRed: "#F87171"
@@ -477,6 +480,51 @@ Item {
                             visible: root.currentStep === 1
                             Layout.fillWidth: true
                             spacing: 10
+
+                            GlassSurface {
+                                Layout.fillWidth: true
+                                implicitHeight: aiToggleCol.implicitHeight + 20
+                                radius: 14
+                                variant: "card"
+                                active: root.hasSvc && SetupService.aiFeaturesEnabled
+
+                                RowLayout {
+                                    id: aiToggleCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 10
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            text: "Integrated AI Features"
+                                            color: root.textPrimary
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: (root.hasSvc && SetupService.aiFeaturesEnabled)
+                                                  ? "Enable or disable local AI models, voice, memory, and the AI Companion widget."
+                                                  : "Disabled: zero AI footprint, skips all models and hides the AI Companion widget."
+                                            color: root.textMuted
+                                            font.pixelSize: 10
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+
+                                    WizardPill {
+                                        readonly property bool on: root.hasSvc && SetupService.aiFeaturesEnabled
+                                        label: on ? "AI Features: ON" : "AI Features: OFF"
+                                        primary: on
+                                        onClicked: {
+                                            if (root.hasSvc) SetupService.setAiFeaturesEnabled(!on)
+                                        }
+                                    }
+                                }
+                            }
 
                             GlassSurface {
                                 Layout.fillWidth: true

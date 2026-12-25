@@ -10,6 +10,7 @@
 #include <QWindow>
 #include <qpa/qplatformnativeinterface.h>
 #include <wayland-client-core.h>
+#include <wayland-client-protocol.h>
 #include <LayerShellQt/Window>
 #include <KWindowEffects>
 #include <cstdint>
@@ -124,6 +125,44 @@ uint32_t sw_get_wl_surface_id(void *qwindow_ptr) {
         return 0;
     }
     return wl_proxy_get_id(reinterpret_cast<struct wl_proxy *>(surf));
+}
+
+int sw_set_opaque_region(void *qwindow_ptr, int opaque, int width, int height) {
+    if (!qwindow_ptr) {
+        return -1;
+    }
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive)) {
+        return 0;
+    }
+    auto *win = reinterpret_cast<QWindow *>(qwindow_ptr);
+    auto *pni = QGuiApplication::platformNativeInterface();
+    if (!pni) {
+        return -2;
+    }
+    auto *surf = reinterpret_cast<struct wl_surface *>(
+        pni->nativeResourceForWindow(QByteArrayLiteral("surface"), win)
+    );
+    if (!surf) {
+        return -3;
+    }
+    if (opaque && width > 0 && height > 0) {
+        auto *comp = reinterpret_cast<struct wl_compositor *>(
+            pni->nativeResourceForIntegration(QByteArrayLiteral("compositor"))
+        );
+        if (!comp) {
+            return -4;
+        }
+        struct wl_region *reg = wl_compositor_create_region(comp);
+        if (!reg) {
+            return -5;
+        }
+        wl_region_add(reg, 0, 0, width, height);
+        wl_surface_set_opaque_region(surf, reg);
+        wl_region_destroy(reg);
+    } else {
+        wl_surface_set_opaque_region(surf, nullptr);
+    }
+    return 0;
 }
 
 } // extern "C"

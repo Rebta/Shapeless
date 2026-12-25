@@ -517,16 +517,95 @@ class AICompanionService(BaseWidgetService):
         self._dream_poll_interval_s = max(0.05, float(dream_poll_interval_s))
 
         self._started: bool = False
+        self._subsystems_running: bool = False
         self._layout_mode: str = "expanded"
         self._is_forced_tucked: bool = False
         self._last_activity_ts: float = time.time()
-        self._unsubscribers: list[Callable[[], None]] = []
+        self._config_unsub: Callable[[], None] | None = None
+        self._subsystem_unsubs: list[Callable[[], None]] = []
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._dream_loop_task: asyncio.Task[None] | None = None
         self._bridge_signal_connected: bool = False
+        self._lifecycle_lock: asyncio.Lock | None = None
+        self._lifecycle_lock_loop: asyncio.AbstractEventLoop | None = None
 
-        # 1. Shared typed asyncio Event Bus & concurrency locks
+        is_offscreen = os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
+        self._subsystem_deps: dict[str, Any] = {
+            "use_legacy_vault": use_legacy_vault,
+            "embedder": embedder,
+            "vram_provider": vram_provider,
+            "meminfo_provider": meminfo_provider,
+            "llm_subprocess_factory": llm_subprocess_factory,
+            "agy_process_factory": agy_process_factory,
+            "voice_router": voice_router,
+            "vad": vad,
+            "stt": stt,
+            "tts": tts,
+            "qwen_tts": qwen_tts,
+            "audio_sink": audio_sink,
+            "chunk_interval_s": chunk_interval_s,
+            "duck_release_tail_ms": duck_release_tail_ms,
+            "is_offscreen": is_offscreen,
+        }
+
+        # 1. Shared typed asyncio Event Bus & lightweight QML AvatarBridge
         self.bus = AIBus()
+        self.memory_graph: MemoryGraph | None = None
+        self.agy_bridge: AgyBridge | None = None
+        self.qwen_tts: Qwen3TtsEngine | None = None
+        self.llm_manager: LocalLLMManager | None = None
+        self.dream_llm_fn: DreamLLMFn | None = None
+        self._audio_sink: AudioSink | Callable[[np.ndarray], Any] | None = None
+        self.voice_pipeline: VoicePipeline | None = None
+
+        self.avatar_bridge = AvatarBridge(
+            bus=self.bus,
+            ipc_bus=daemon.ipc_bus,
+            config=self.config,
+            manifest_path=manifest_path,
+            cancel_job_callback=None,
+        )
+        self._last_mic_active: bool = bool(
+            self.avatar_bridge.telemetry.get("mic_active", False)
+        )
+        self._mic_toggle_lock: asyncio.Lock | None = None
+        self._mic_toggle_lock_loop: asyncio.AbstractEventLoop | None = None
+        self._desired_mic_active: bool = self._last_mic_active
+
+        if self.config.is_enabled:
+            self._init_subsystems()
+        else:
+            self.avatar_bridge.detach_bus()
+            self.avatar_bridge.set_ai_disabled_state()
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.config.is_enabled)
+
+    @property
+    def subsystems_running(self) -> bool:
+        return bool(self._subsystems_running)
+
+    def _get_lifecycle_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if self._lifecycle_lock is None or self._lifecycle_lock_loop is not loop:
+            self._lifecycle_lock = asyncio.Lock()
+            self._lifecycle_lock_loop = loop
+        return self._lifecycle_lock
+
+    def _init_subsystems(self) -> None:
+        """Lazily allocate heavy AI subsystems (Memory, LLM, Cloud, Voice/TTS)."""
+        if (
+            self.memory_graph is not None
+            and self.llm_manager is not None
+            and self.voice_pipeline is not None
+            and self.agy_bridge is not None
+        ):
+            return
+
+        deps = self._subsystem_deps
+        use_legacy_vault = bool(deps["use_legacy_vault"])
+        is_offscreen = bool(deps["is_offscreen"])
 
         # 2. JSON Memory Brain network + SQLite vector cache (+ real multilingual-e5-small ONNX)
         self.memory_graph = MemoryGraph(
@@ -534,22 +613,21 @@ class AICompanionService(BaseWidgetService):
             memory_brain_path=None if use_legacy_vault else self.config.memory_brain_path,
             vault_path=self.config.vault_path if use_legacy_vault else None,
             bus=self.bus,
-            embedder=embedder,
-            mem_available_fn=meminfo_provider,
+            embedder=deps["embedder"],
+            mem_available_fn=deps["meminfo_provider"],
         )
 
         # 3. Antigravity CLI (agy) Pro Cloud Bridge (Hydrogen 4, Neon 4, Cloud Dream)
         self.agy_bridge = AgyBridge(
             self.bus,
             self.config,
-            process_factory=agy_process_factory,
+            process_factory=deps["agy_process_factory"],
         )
 
         # 4. Local Qwen3-TTS 0.6B Voice-Cloning Engine (Desktop Tier 1) & Kokoro-82M (Gaming Fallback)
-        is_offscreen = os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
-        if qwen_tts is not None:
-            self.qwen_tts: Qwen3TtsEngine | None = qwen_tts
-        elif not is_offscreen and tts is None and self.config.tts_backend == "qwen3_tts":
+        if deps["qwen_tts"] is not None:
+            self.qwen_tts = deps["qwen_tts"]
+        elif not is_offscreen and deps["tts"] is None and self.config.tts_backend == "qwen3_tts":
             self.qwen_tts = Qwen3TtsEngine(self.config)
         else:
             self.qwen_tts = None
@@ -572,13 +650,13 @@ class AICompanionService(BaseWidgetService):
             profile_provider=self._build_profile_for_llm,
             memory_search_provider=self._search_memory_for_llm,
             assistant_turn_callback=self._record_assistant_turn,
-            vram_provider=vram_provider,
-            meminfo_provider=meminfo_provider,
-            subprocess_factory=llm_subprocess_factory,
+            vram_provider=deps["vram_provider"],
+            meminfo_provider=deps["meminfo_provider"],
+            subprocess_factory=deps["llm_subprocess_factory"],
             tts_vram_reserve_mb=tts_vram_reserve_mb,
             state_change_callback=self._on_llm_state_changed,
         )
-        self.dream_llm_fn: DreamLLMFn = (
+        self.dream_llm_fn = (
             self.agy_bridge.run_dream_consolidation
             if self.config.dream_backend == "cloud"
             else self.llm_manager.request_dream_completion
@@ -586,55 +664,45 @@ class AICompanionService(BaseWidgetService):
 
         # 6. Bilingual FR/EN Voice Pipeline (Silero VAD + Whisper + Qwen3-TTS + Kokoro-82M)
         models_root = Path(self.config.models_dir).expanduser()
-        effective_vad = vad or SileroVadDetector(
+        effective_vad = deps["vad"] or SileroVadDetector(
             bus=self.bus,
             model_path=models_root / "silero_vad.onnx",
         )
-        effective_stt = stt or BilingualWhisperSTT(bus=self.bus)
-        effective_tts = tts or BilingualKokoroTTS(
+        effective_stt = deps["stt"] or BilingualWhisperSTT(bus=self.bus)
+        effective_tts = deps["tts"] or BilingualKokoroTTS(
             model_path=models_root / "kokoro-v1.0.int8.onnx",
             voices_path=models_root / "voices-v1.0.bin",
             speed=self.config.voice_speed,
             voice_en=self.config.voice_en,
             voice_fr=self.config.voice_fr,
         )
-        effective_sink = audio_sink
+        effective_sink = deps["audio_sink"]
         if effective_sink is None and not is_offscreen:
             effective_sink = _SoundDeviceAudioSink(sample_rate=24000)
         self._audio_sink = effective_sink
         voice_kwargs: dict[str, Any] = {
-            "audio_coordinator": daemon.audio_coordinator,
-            "router": voice_router,
+            "audio_coordinator": self.daemon.audio_coordinator,
+            "router": deps["voice_router"],
             "vad": effective_vad,
             "stt": effective_stt,
             "tts": effective_tts,
             "qwen_tts": self.qwen_tts,
             "audio_sink": effective_sink,
-            "duck_release_tail_ms": duck_release_tail_ms,
+            "duck_release_tail_ms": deps["duck_release_tail_ms"],
         }
-        if chunk_interval_s is not None:
-            voice_kwargs["chunk_interval_s"] = float(chunk_interval_s)
+        if deps["chunk_interval_s"] is not None:
+            voice_kwargs["chunk_interval_s"] = float(deps["chunk_interval_s"])
         self.voice_pipeline = VoicePipeline(self.bus, self.config, **voice_kwargs)
-        audio_cfg = daemon.config.get("audio") if isinstance(getattr(daemon, "config", None), Mapping) else None
+        audio_cfg = (
+            self.daemon.config.get("audio")
+            if isinstance(getattr(self.daemon, "config", None), Mapping)
+            else None
+        )
         if isinstance(audio_cfg, Mapping) and audio_cfg.get("input_device"):
             with contextlib.suppress(ValueError):
                 self.voice_pipeline._preferred_input_device = str(audio_cfg.get("input_device", "")).strip()
 
-        # 6. Track 2 PNGTuber & QML AvatarBridge (exposed as AiCompanionBridge)
-        self.avatar_bridge = AvatarBridge(
-            bus=self.bus,
-            ipc_bus=daemon.ipc_bus,
-            config=self.config,
-            manifest_path=manifest_path,
-            cancel_job_callback=self.agy_bridge.cancel_job,
-        )
-        self._last_mic_active: bool = bool(
-            self.avatar_bridge.telemetry.get("mic_active", False)
-        )
-        self._mic_toggle_lock: asyncio.Lock | None = None
-        self._mic_toggle_lock_loop: asyncio.AbstractEventLoop | None = None
-        self._desired_mic_active: bool = self._last_mic_active
-
+        self.avatar_bridge._cancel_job_callback = self.agy_bridge.cancel_job
         # Wire 60 Hz PCM chunks from VoicePipeline directly into AvatarBridge RMS tracker
         self.voice_pipeline.set_pcm_frame_callback(self._on_pcm_frame)
         # Wire Discord VC natural conversational opening hooks into LocalLLMManager
@@ -722,6 +790,8 @@ class AICompanionService(BaseWidgetService):
         return self._mic_toggle_lock
 
     async def _apply_mic_toggle(self, mic_active: bool) -> None:
+        if not self.config.is_enabled or self.voice_pipeline is None:
+            return
         self._desired_mic_active = bool(mic_active)
         async with self._get_mic_toggle_lock():
             target = bool(self._desired_mic_active)
@@ -861,9 +931,11 @@ class AICompanionService(BaseWidgetService):
 
     async def _dream_idle_loop(self) -> None:
         try:
-            while self._started:
+            while self._started and self._subsystems_running and self.config.is_enabled:
                 await asyncio.sleep(self._dream_poll_interval_s)
-                if not self._started:
+                if not self._started or not self._subsystems_running or not self.config.is_enabled:
+                    break
+                if self.memory_graph is None or self.llm_manager is None:
                     break
                 idle_s = max(0.0, time.time() - self._last_activity_ts)
                 gaming = self.llm_manager.is_fullscreen
@@ -927,6 +999,11 @@ class AICompanionService(BaseWidgetService):
         )
 
         merged: dict[str, Any] = {
+            "enabled": self.config.enabled,
+            "ai_tier": self.config.ai_tier,
+            "cloud_offload_enabled": self.config.cloud_offload_enabled,
+            "hybrid_gpu_layers": self.config.hybrid_gpu_layers,
+            "hybrid_cpu_threads": self.config.hybrid_cpu_threads,
             "shm_cache_dir": self.config.shm_cache_dir,
             "shm_cap_bytes": self.config.shm_cap_bytes,
             "gaming_model_name": self.config.gaming_model_name,
@@ -954,6 +1031,13 @@ class AICompanionService(BaseWidgetService):
             "discord_vc_listen": self.config.discord_vc_listen,
             **dict(section),
         }
+        # Normalize legacy ai_tier="none" and explicit enabled flag
+        if ("enabled" not in section or section.get("enabled") is None) and str(
+            section.get("ai_tier", "")
+        ).strip().lower() == "none":
+            merged["enabled"] = False
+        elif merged.get("enabled", True) and str(merged.get("ai_tier", "")).strip().lower() == "none":
+            merged["ai_tier"] = "light"
         # Normalize Settings Hub alias keys so they override copied defaults cleanly
         if "discord_broadcast" not in section and section.get("discord_virtual_mic") is not None:
             merged["discord_broadcast"] = bool(section["discord_virtual_mic"])
@@ -964,27 +1048,56 @@ class AICompanionService(BaseWidgetService):
             if vm in ("ptt", "vad"):
                 merged["voice_mode"] = vm
         prev_cfg = self.config
+        prev_enabled = prev_cfg.is_enabled
         new_cfg = AIConfig.from_dict(merged)
+        new_enabled = new_cfg.is_enabled
         self.config = new_cfg
-
-        self.voice_pipeline._config = new_cfg
-        self.voice_pipeline.configure_tts(
-            voice_en=new_cfg.voice_en,
-            voice_fr=new_cfg.voice_fr,
-            speed=new_cfg.voice_speed,
-        )
-        self.llm_manager.apply_config(new_cfg)
-        self.memory_graph.config = new_cfg
         self.avatar_bridge._config = new_cfg
+
+        if not new_enabled:
+            if self._subsystems_running:
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    self.avatar_bridge.set_ai_disabled_state()
+                else:
+                    self._spawn(self._stop_subsystems(release_objects=True))
+            else:
+                self.avatar_bridge.set_ai_disabled_state()
+            return new_cfg
+
+        if not prev_enabled and new_enabled:
+            if self._started:
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    pass
+                else:
+                    self._spawn(self._start_subsystems())
+            return new_cfg
+
+        if self.voice_pipeline is not None:
+            self.voice_pipeline._config = new_cfg
+            self.voice_pipeline.configure_tts(
+                voice_en=new_cfg.voice_en,
+                voice_fr=new_cfg.voice_fr,
+                speed=new_cfg.voice_speed,
+            )
+        if self.llm_manager is not None:
+            self.llm_manager.apply_config(new_cfg)
+        if self.agy_bridge is not None:
+            self.agy_bridge.apply_config(new_cfg)
+        if self.memory_graph is not None:
+            self.memory_graph.config = new_cfg
         self.avatar_bridge._telemetry["mic_mode"] = new_cfg.voice_mode
         self.avatar_bridge._telemetry["discord_broadcast"] = new_cfg.discord_broadcast
         self.avatar_bridge._telemetry["discord_vc_listen"] = new_cfg.discord_vc_listen
         self.avatar_bridge._telemetry["status_label"] = self.avatar_bridge._compute_status_label()
         self.avatar_bridge.telemetryChanged.emit()
 
-        if new_cfg.voice_mode != prev_cfg.voice_mode:
+        if self.voice_pipeline is not None and new_cfg.voice_mode != prev_cfg.voice_mode:
             self._spawn(self.voice_pipeline.set_voice_mode(new_cfg.voice_mode))
-        if (
+        if self.voice_pipeline is not None and (
             new_cfg.discord_broadcast != prev_cfg.discord_broadcast
             or new_cfg.discord_vc_listen != prev_cfg.discord_vc_listen
         ):
@@ -996,7 +1109,7 @@ class AICompanionService(BaseWidgetService):
             )
 
         tts_backend_changed = new_cfg.tts_backend != prev_cfg.tts_backend
-        if tts_backend_changed:
+        if tts_backend_changed and self.llm_manager is not None:
             if new_cfg.tts_backend == "kokoro":
                 self.llm_manager.set_tts_vram_reserve_mb(0)
                 if self.qwen_tts is not None:
@@ -1007,7 +1120,8 @@ class AICompanionService(BaseWidgetService):
                     and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen"
                 ):
                     self.qwen_tts = Qwen3TtsEngine(new_cfg)
-                    self.voice_pipeline._qwen_tts = self.qwen_tts
+                    if self.voice_pipeline is not None:
+                        self.voice_pipeline._qwen_tts = self.qwen_tts
                 reserve = (
                     1550
                     if (self.qwen_tts is not None and self.qwen_tts.can_launch())
@@ -1015,7 +1129,7 @@ class AICompanionService(BaseWidgetService):
                 )
                 self.llm_manager.set_tts_vram_reserve_mb(reserve)
                 if (
-                    self._started
+                    self._subsystems_running
                     and self.qwen_tts is not None
                     and self.llm_manager.state in ("Desktop_3B", "Gaming_1_5B")
                 ):
@@ -1027,15 +1141,21 @@ class AICompanionService(BaseWidgetService):
             or new_cfg.gaming_model_name != prev_cfg.gaming_model_name
             or new_cfg.desktop_model_name != prev_cfg.desktop_model_name
             or new_cfg.desktop_gpu_layers != prev_cfg.desktop_gpu_layers
-            or (tts_backend_changed and self.llm_manager.state == "Desktop_3B")
+            or (
+                tts_backend_changed
+                and self.llm_manager is not None
+                and self.llm_manager.state == "Desktop_3B"
+            )
         )
-        if self._started and models_changed:
+        if self._subsystems_running and self.llm_manager is not None and models_changed:
             self._spawn(self.llm_manager._swap_to(self.llm_manager.state))
 
         return new_cfg
 
     def _apply_audio_device_config(self, audio_cfg: Mapping[str, Any]) -> None:
         """Apply updated PipeWire input/output device preferences live."""
+        if not self.config.is_enabled or self.voice_pipeline is None:
+            return
         if "input_device" in audio_cfg:
             in_dev = str(audio_cfg.get("input_device") or "").strip()
             try:
@@ -1050,36 +1170,69 @@ class AICompanionService(BaseWidgetService):
     async def _on_config_updated(self, _topic: str, payload: dict[str, Any]) -> None:
         if not isinstance(payload, Mapping):
             return
+        prev_enabled = self.config.is_enabled
         cfg_root = payload.get("config")
+        ai_section: Mapping[str, Any] | None = None
+        audio_section: Mapping[str, Any] | None = None
         if isinstance(cfg_root, Mapping):
             if isinstance(cfg_root.get("audio"), Mapping):
-                self._apply_audio_device_config(cfg_root["audio"])
+                audio_section = cfg_root["audio"]
             if isinstance(cfg_root.get("ai_companion"), Mapping):
-                self.apply_config(cfg_root["ai_companion"])
-            return
-        if isinstance(payload.get("audio"), Mapping):
-            self._apply_audio_device_config(payload["audio"])
-        if isinstance(payload.get("ai_companion"), Mapping):
-            self.apply_config(payload["ai_companion"])
-            return
-        if any(
-            k in payload
-            for k in (
-                "voice_en",
-                "voice_fr",
-                "voice_speed",
-                "tts_backend",
-                "desktop_gpu_layers",
-                "model_family",
-                "voice_mode",
-                "voice_input_mode",
-                "memory_brain_path",
-            )
-        ):
-            self.apply_config(payload)
+                ai_section = cfg_root["ai_companion"]
+        else:
+            if isinstance(payload.get("audio"), Mapping):
+                audio_section = payload["audio"]
+            if isinstance(payload.get("ai_companion"), Mapping):
+                ai_section = payload["ai_companion"]
+            elif any(
+                k in payload
+                for k in (
+                    "enabled",
+                    "ai_tier",
+                    "cloud_offload_enabled",
+                    "voice_en",
+                    "voice_fr",
+                    "voice_speed",
+                    "tts_backend",
+                    "desktop_gpu_layers",
+                    "model_family",
+                    "voice_mode",
+                    "voice_input_mode",
+                    "memory_brain_path",
+                )
+            ):
+                ai_section = payload
+
+        if ai_section is not None:
+            new_cfg = self.apply_config(ai_section)
+            if not new_cfg.is_enabled:
+                await self._stop_subsystems(release_objects=True)
+                return
+            if not prev_enabled and new_cfg.is_enabled and self._started:
+                await self._start_subsystems()
+
+        if audio_section is not None and self.config.is_enabled and self.voice_pipeline is not None:
+            self._apply_audio_device_config(audio_section)
+
+    async def set_ai_enabled(self, enabled: bool) -> bool:
+        """Enable or disable integrated AI features live (zero footprint when disabled)."""
+        target = bool(enabled)
+        next_tier = self.config.ai_tier
+        if target and next_tier == "none":
+            next_tier = "light"
+        self.config = replace(self.config, enabled=target, ai_tier=next_tier)
+        self.avatar_bridge._config = self.config
+        if target:
+            if self._started:
+                await self._start_subsystems()
+        else:
+            await self._stop_subsystems(release_objects=True)
+        return self.config.is_enabled
 
     def brain_stats(self) -> dict[str, Any]:
         """Return Memory Brain node/edge/episode counts and path for Settings Hub."""
+        if self.memory_graph is None:
+            return {"node_count": 0, "edge_count": 0, "episode_count": 0, "disabled": True}
         return self.memory_graph.brain_stats()
 
     async def test_voice(
@@ -1092,6 +1245,8 @@ class AICompanionService(BaseWidgetService):
         speed: float | None = None,
     ) -> dict[str, Any]:
         """Speak a short crisp audition phrase using the configured Kokoro voice & speed."""
+        if not self.config.is_enabled or self.voice_pipeline is None:
+            return {"ok": False, "error": "ai_disabled"}
         if voice_en is not None or voice_fr is not None or speed is not None:
             self.voice_pipeline.configure_tts(
                 voice_en=voice_en,
@@ -1126,112 +1281,180 @@ class AICompanionService(BaseWidgetService):
             "speed": active_speed,
         }
 
+    async def _start_subsystems(self) -> None:
+        """Allocate and start all 5 AI subsystems under lifecycle lock."""
+        async with self._get_lifecycle_lock():
+            if self._subsystems_running or not self.config.is_enabled:
+                return
+            self._init_subsystems()
+            assert self.memory_graph is not None
+            assert self.agy_bridge is not None
+            assert self.llm_manager is not None
+            assert self.voice_pipeline is not None
+
+            self.avatar_bridge._config = self.config
+            self.avatar_bridge.attach_bus(self.bus)
+            self.avatar_bridge._telemetry["status_label"] = self.avatar_bridge._compute_status_label()
+            self.avatar_bridge.telemetryChanged.emit()
+
+            self._subsystem_unsubs.append(
+                self.daemon.ipc_bus.subscribe("layout_cmd", self._on_layout_cmd)
+            )
+            self._subsystem_unsubs.append(
+                self.bus.subscribe(TelemetryUpdateEvent, self._on_ai_telemetry)
+            )
+            self._subsystem_unsubs.append(
+                self.bus.subscribe(UserInputEvent, self._on_activity)
+            )
+            self._subsystem_unsubs.append(
+                self.bus.subscribe(VadSpeechStartEvent, self._on_activity)
+            )
+            self._subsystem_unsubs.append(
+                self.llm_manager.attach_ipc_bus(self.daemon.ipc_bus)
+            )
+
+            if not self._bridge_signal_connected:
+                self.avatar_bridge.micToggleRequested.connect(self._on_mic_toggle_requested)
+                self._bridge_signal_connected = True
+
+            self.voice_pipeline.set_pcm_frame_callback(self._on_pcm_frame)
+
+            if self._start_vault_watcher:
+                self.memory_graph.start_watcher()
+
+            initial_fullscreen = bool(getattr(self.daemon, "_fullscreen_active", False))
+            # Do not eagerly pause Qwen3-TTS on light fullscreen (e.g. screen shares/videos);
+            # _on_llm_state_changed & _on_llm_vram_update pause it only for heavy gaming / low VRAM.
+
+            if (
+                not self.config.discord_broadcast
+                and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen"
+            ):
+                unloaded = await asyncio.to_thread(cleanup_idle_smart_ai_loopbacks)
+                if unloaded:
+                    logger.info(
+                        "Unloaded %d idle smart_ai PipeWire loopback(s) to preserve QUANT=1024 audio stability",
+                        unloaded,
+                    )
+
+            await self.agy_bridge.start()
+            await self.voice_pipeline.start()
+            if self.config.discord_broadcast:
+                await self._sync_discord_voice_state(
+                    True,
+                    self.config.discord_vc_listen,
+                )
+            await self.llm_manager.start(
+                stage_models=self._stage_models,
+                start_vram_poller=self._start_vram_poller,
+                initial_fullscreen=initial_fullscreen,
+            )
+
+            self._subsystems_running = True
+            if self._start_dream_loop and (
+                self._dream_loop_task is None or self._dream_loop_task.done()
+            ):
+                self._dream_loop_task = asyncio.create_task(
+                    self._dream_idle_loop(), name="ai_companion_dream_loop"
+                )
+
+    async def _stop_subsystems(self, *, release_objects: bool = True) -> None:
+        """Stop all AI subsystems cleanly and optionally drop references for zero footprint."""
+        async with self._get_lifecycle_lock():
+            self._subsystems_running = False
+
+            if self._dream_loop_task is not None:
+                if not self._dream_loop_task.done():
+                    self._dream_loop_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await self._dream_loop_task
+                self._dream_loop_task = None
+
+            current_task = asyncio.current_task()
+            for task in list(self._background_tasks):
+                if task is current_task:
+                    continue
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+            self._background_tasks = {t for t in self._background_tasks if t is current_task}
+
+            if self._bridge_signal_connected:
+                with contextlib.suppress(RuntimeError, TypeError):
+                    self.avatar_bridge.micToggleRequested.disconnect(
+                        self._on_mic_toggle_requested
+                    )
+                self._bridge_signal_connected = False
+
+            for unsub in self._subsystem_unsubs:
+                unsub()
+            self._subsystem_unsubs.clear()
+
+            self.avatar_bridge.detach_bus()
+            self.avatar_bridge._cancel_job_callback = None
+
+            if self.voice_pipeline is not None:
+                self.voice_pipeline.set_pcm_frame_callback(None)
+                await self.voice_pipeline.stop()
+            if self.agy_bridge is not None:
+                await self.agy_bridge.stop()
+            if self.llm_manager is not None:
+                await self.llm_manager.stop()
+            if self.memory_graph is not None:
+                self.memory_graph.close()
+
+            if release_objects:
+                self.voice_pipeline = None
+                self.qwen_tts = None
+                self.agy_bridge = None
+                self.llm_manager = None
+                self.memory_graph = None
+                self.dream_llm_fn = None
+                self._audio_sink = None
+
+            self.avatar_bridge.set_ai_disabled_state()
+
     async def start(self) -> None:
-        """Start all 5 AI subsystems and wire CoreDaemon IPC & spatial hooks."""
+        """Subscribe to config updates and start AI subsystems if enabled."""
         if self._started:
             return
         self._started = True
 
-        self._unsubscribers.append(
-            self.daemon.ipc_bus.subscribe("layout_cmd", self._on_layout_cmd)
-        )
-        self._unsubscribers.append(
-            self.daemon.ipc_bus.subscribe("config_updated", self._on_config_updated)
-        )
-        self._unsubscribers.append(
-            self.bus.subscribe(TelemetryUpdateEvent, self._on_ai_telemetry)
-        )
-        self._unsubscribers.append(
-            self.bus.subscribe(UserInputEvent, self._on_activity)
-        )
-        self._unsubscribers.append(
-            self.bus.subscribe(VadSpeechStartEvent, self._on_activity)
-        )
-        self.llm_manager.attach_ipc_bus(self.daemon.ipc_bus)
-
-        if not self._bridge_signal_connected:
-            self.avatar_bridge.micToggleRequested.connect(self._on_mic_toggle_requested)
-            self._bridge_signal_connected = True
-
-        self.voice_pipeline.set_pcm_frame_callback(self._on_pcm_frame)
-
-        if self._start_vault_watcher:
-            self.memory_graph.start_watcher()
-
-        initial_fullscreen = bool(getattr(self.daemon, "_fullscreen_active", False))
-        # Do not eagerly pause Qwen3-TTS on light fullscreen (e.g. screen shares/videos);
-        # _on_llm_state_changed & _on_llm_vram_update pause it only for heavy gaming / low VRAM.
-
-        if (
-            not self.config.discord_broadcast
-            and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen"
-        ):
-            unloaded = await asyncio.to_thread(cleanup_idle_smart_ai_loopbacks)
-            if unloaded:
-                logger.info(
-                    "Unloaded %d idle smart_ai PipeWire loopback(s) to preserve QUANT=1024 audio stability",
-                    unloaded,
-                )
-
-        await self.agy_bridge.start()
-        await self.voice_pipeline.start()
-        if self.config.discord_broadcast:
-            await self._sync_discord_voice_state(
-                True,
-                self.config.discord_vc_listen,
+        if self._config_unsub is None:
+            self._config_unsub = self.daemon.ipc_bus.subscribe(
+                "config_updated", self._on_config_updated
             )
-        await self.llm_manager.start(
-            stage_models=self._stage_models,
-            start_vram_poller=self._start_vram_poller,
-            initial_fullscreen=initial_fullscreen,
-        )
 
-        if self._start_dream_loop and (
-            self._dream_loop_task is None or self._dream_loop_task.done()
-        ):
-            self._dream_loop_task = asyncio.create_task(
-                self._dream_idle_loop(), name="ai_companion_dream_loop"
-            )
+        if self.config.is_enabled:
+            await self._start_subsystems()
+        else:
+            logger.info("Integrated AI features disabled; skipping AI subsystem startup (zero footprint).")
+            self.avatar_bridge.set_ai_disabled_state()
 
     async def stop(self) -> None:
         """Cleanly tear down all 5 subsystems with zero leaked tasks or subprocesses."""
         self._started = False
-
-        if self._dream_loop_task is not None:
-            if not self._dream_loop_task.done():
-                self._dream_loop_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self._dream_loop_task
-            self._dream_loop_task = None
-
-        for task in list(self._background_tasks):
-            if not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-        self._background_tasks.clear()
-
-        if self._bridge_signal_connected:
-            with contextlib.suppress(RuntimeError, TypeError):
-                self.avatar_bridge.micToggleRequested.disconnect(
-                    self._on_mic_toggle_requested
-                )
-            self._bridge_signal_connected = False
-
-        for unsub in self._unsubscribers:
-            unsub()
-        self._unsubscribers.clear()
-
-        self.avatar_bridge.detach_bus()
-        self.voice_pipeline.set_pcm_frame_callback(None)
-
-        await self.voice_pipeline.stop()
-        await self.agy_bridge.stop()
-        await self.llm_manager.stop()
-        self.memory_graph.close()
+        if self._config_unsub is not None:
+            self._config_unsub()
+            self._config_unsub = None
+        await self._stop_subsystems(release_objects=False)
 
     async def handle_action(self, action: str, args: dict[str, Any]) -> Any:
         """Handle IPC actions routed from CoreDaemon to Widget 07."""
+        if action == "set_ai_enabled":
+            active = await self.set_ai_enabled(bool(args.get("enabled", True)))
+            return {"ok": True, "enabled": active}
+        if action == "apply_config":
+            prev_enabled = self.config.is_enabled
+            new_cfg = self.apply_config(args)
+            if not new_cfg.is_enabled:
+                await self._stop_subsystems(release_objects=True)
+            elif not prev_enabled and new_cfg.is_enabled and self._started:
+                await self._start_subsystems()
+            return {"ok": True, "enabled": new_cfg.is_enabled}
+        if not self.config.is_enabled:
+            return {"ok": False, "error": "ai_disabled"}
         if action == "send_message":
             text = str(args.get("text", "")).strip()
             if not text:
@@ -1259,13 +1482,19 @@ class AICompanionService(BaseWidgetService):
                 "discord_broadcast": bool(self.avatar_bridge.telemetry.get("discord_broadcast")),
             }
         if action == "cancel_job":
+            if self.agy_bridge is None:
+                return {"ok": False, "error": "ai_disabled"}
             job_id = str(args.get("job_id", ""))
             cancelled = await self.agy_bridge.cancel_job(job_id)
             return {"ok": cancelled, "job_id": job_id}
         if action == "ptt_press":
+            if self.voice_pipeline is None:
+                return {"ok": False, "error": "ai_disabled"}
             await self.voice_pipeline.ptt_press()
             return {"ok": True}
         if action == "ptt_release":
+            if self.voice_pipeline is None:
+                return {"ok": False, "error": "ai_disabled"}
             event = await self.voice_pipeline.ptt_release()
             return {"ok": True, "transcribed": event.text if event else ""}
         if action == "test_voice":
@@ -1278,9 +1507,6 @@ class AICompanionService(BaseWidgetService):
             )
         if action == "brain_stats":
             return {"ok": True, **self.brain_stats()}
-        if action == "apply_config":
-            self.apply_config(args)
-            return {"ok": True}
         return await super().handle_action(action, args)
 
 

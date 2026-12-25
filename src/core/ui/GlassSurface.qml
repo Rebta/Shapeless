@@ -54,12 +54,15 @@ Item {
     readonly property color hostSurfaceColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.surfaceColor)
                                               ? WidgetHost.surfaceColor
                                               : Qt.rgba(0.1686, 0.1804, 0.2078, 1.0)
+    readonly property bool hostIsLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
     readonly property real hostSurfaceOpacity: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.surfaceOpacity !== undefined)
                                                ? Math.max(0.0, Math.min(1.0, Number(WidgetHost.surfaceOpacity)))
                                                : 0.22
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
 
     readonly property bool hasCustomTint: tintColor.a > 0.005
     readonly property color effectiveTint: {
@@ -84,6 +87,13 @@ Item {
         }
 
         if (uiStyle === "obsidian_flat") {
+            if (hostIsLightMode) {
+                if (variant === "input") {
+                    return Qt.rgba(Math.max(0, r - 0.06), Math.max(0, g - 0.06), Math.max(0, b - 0.06), (active ? 0.96 : 0.90) * opacityMultiplier)
+                }
+                var lightDelta = (variant === "card") ? -0.02 : (hovered ? -0.055 : -0.03)
+                return Qt.rgba(Math.max(0, r + lightDelta), Math.max(0, g + lightDelta), Math.max(0, b + lightDelta), Math.max(0.88, hostSurfaceOpacity) * opacityMultiplier)
+            }
             if (variant === "input") {
                 return Qt.rgba(r * 0.72, g * 0.72, b * 0.72, (active ? 0.96 : 0.88) * opacityMultiplier)
             }
@@ -93,6 +103,12 @@ Item {
 
         if (uiStyle === "matte_frost") {
             var frostBase = Math.max(0.28, Math.min(0.66, hostSurfaceOpacity))
+            if (hostIsLightMode) {
+                if (variant === "input") {
+                    return Qt.rgba(Math.max(0, r - 0.08), Math.max(0, g - 0.08), Math.max(0, b - 0.08), (active ? 0.62 : 0.48) * opacityMultiplier)
+                }
+                return Qt.rgba(Math.min(1, r + 0.04), Math.min(1, g + 0.04), Math.min(1, b + 0.04), (frostBase * 0.78 + hoverBoost * 0.4) * opacityMultiplier)
+            }
             if (variant === "input") {
                 return Qt.rgba(r * 0.65, g * 0.65, b * 0.65, (active ? 0.54 : 0.42) * opacityMultiplier)
             }
@@ -102,7 +118,24 @@ Item {
             return Qt.rgba(r * 0.60 + 0.12, g * 0.60 + 0.12, b * 0.60 + 0.12, (frostBase * 0.62 + hoverBoost * 0.5) * opacityMultiplier)
         }
 
-        // Glassy: genuine translucent crystal glass (subtle matched glass slab when neuro > 0)
+        // Glassy: genuine translucent crystal glass (bright airy tactile panels in Light Glass)
+        if (hostIsLightMode) {
+            if (variant === "bubble_user") {
+                return Qt.rgba(r, g, b, (0.52 + hoverBoost * 0.4) * opacityMultiplier)
+            }
+            if (variant === "bubble_ai") {
+                return Qt.rgba(0.92, 0.90, 0.99, (0.56 + hoverBoost * 0.4) * opacityMultiplier)
+            }
+            if (variant === "input") {
+                return Qt.rgba(0.80, 0.84, 0.90, (active ? 0.44 : 0.34) * opacityMultiplier)
+            }
+            if (variant === "card") {
+                var lightCardA = (neuroAmount > 0.05) ? (0.24 + hoverBoost * 0.45) : (0.28 + hoverBoost * 0.5)
+                return Qt.rgba(0.985, 0.992, 1.0, Math.min(0.75, lightCardA * opacityMultiplier))
+            }
+            var lightBtnA = (neuroAmount > 0.05) ? (0.36 + hoverBoost * 0.85) : (0.42 + hoverBoost * 0.95)
+            return Qt.rgba(0.995, 0.998, 1.0, Math.min(0.88, lightBtnA * opacityMultiplier))
+        }
         if (variant === "bubble_user") {
             return Qt.rgba(r * 0.35 + 0.05, g * 0.35 + 0.05, b * 0.35 + 0.05, (0.34 + hoverBoost * 0.4) * opacityMultiplier)
         }
@@ -110,16 +143,16 @@ Item {
             return Qt.rgba(0.18, 0.11, 0.32, (0.34 + hoverBoost * 0.4) * opacityMultiplier)
         }
         if (variant === "input") {
-            return Qt.rgba(0.05, 0.07, 0.13, (active ? 0.32 : 0.22) * opacityMultiplier)
+            return Qt.rgba(0.04, 0.06, 0.11, (active ? 0.34 : 0.24) * opacityMultiplier)
         }
         if (variant === "card") {
-            var cardA = (neuroAmount > 0.05) ? (0.045 + hoverBoost * 0.4) : (0.060 + hoverBoost * 0.5)
+            var cardA = (neuroAmount > 0.05) ? (0.032 + hoverBoost * 0.35) : (0.045 + hoverBoost * 0.45)
             return Qt.rgba(1.0, 1.0, 1.0, Math.max(0.02, cardA * opacityMultiplier))
         }
         // button / pill / chip
         var btnA = (neuroAmount > 0.05)
-                   ? (0.065 + hoverBoost * 0.8)
-                   : (0.085 + hoverBoost)
+                   ? (0.055 + hoverBoost * 0.7)
+                   : (0.075 + hoverBoost * 0.85)
         return Qt.rgba(1.0, 1.0, 1.0, Math.max(0.02, btnA * opacityMultiplier))
     }
 
@@ -146,10 +179,13 @@ Item {
     // while crisp square/terminal rounding (sharpnessFactor -> 1) sharpens hairline edge definition.
     readonly property color computedBorderColor: {
         var sharp = sharpnessFactor
+        var inkR = hostIsLightMode ? 0.06 : 1.0
+        var inkG = hostIsLightMode ? 0.09 : 1.0
+        var inkB = hostIsLightMode ? 0.16 : 1.0
         if (uiStyle === "tactile_soft") {
             // Pure Soft UI: zero hard borders when rounded; delicate structural bevel only at razor-sharp 0%
             if (sharp > 0.55) {
-                return Qt.rgba(1.0, 1.0, 1.0, 0.10 * ((sharp - 0.55) / 0.45))
+                return Qt.rgba(inkR, inkG, inkB, (hostIsLightMode ? 0.14 : 0.10) * ((sharp - 0.55) / 0.45))
             }
             return Qt.rgba(0, 0, 0, 0)
         }
@@ -163,12 +199,12 @@ Item {
         }
         if (uiStyle === "obsidian_flat") {
             if (isTintedVariant) return Qt.rgba(effectiveTint.r, effectiveTint.g, effectiveTint.b, Math.min(1.0, (active ? 0.72 : 0.42) + sharpBoost))
-            return Qt.rgba(1.0, 1.0, 1.0, Math.min(1.0, (hovered ? 0.22 : 0.11) + sharpBoost))
+            return Qt.rgba(inkR, inkG, inkB, Math.min(1.0, (hovered ? 0.24 : 0.13) + sharpBoost))
         }
         if (variant === "bubble_user") return Qt.rgba(accentColor.r, accentColor.g, accentColor.b, Math.min(1.0, (0.62 + sharpBoost) * neuroFade))
         if (variant === "bubble_ai") return Qt.rgba(0.66, 0.64, 0.96, Math.min(1.0, (0.56 + sharpBoost) * neuroFade))
         if (isTintedVariant) return Qt.rgba(effectiveTint.r, effectiveTint.g, effectiveTint.b, Math.min(1.0, ((active ? 0.66 : 0.42) + sharpBoost) * neuroFade))
-        return Qt.rgba(1.0, 1.0, 1.0, Math.min(1.0, ((hovered ? 0.26 : 0.15) + sharpBoost) * neuroFade))
+        return Qt.rgba(inkR, inkG, inkB, Math.min(1.0, ((hovered ? 0.26 : 0.15) + sharpBoost) * neuroFade))
     }
 
     readonly property real computedBorderWidth: {
@@ -229,8 +265,10 @@ Item {
         property real u_elevScale: surfaceRoot.computedElevScale
         property real u_panelTone: surfaceRoot.hostNeuroPanelTone
         property real u_shadowStrength: surfaceRoot.hostNeuroShadowStrength
+        property real u_lightMode: surfaceRoot.hostIsLightMode ? 1.0 : 0.0
 
         Behavior on u_radius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+        Behavior on u_lightMode { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on u_fillColor { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on u_tintColor { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on u_borderColor { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }

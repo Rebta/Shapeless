@@ -2,30 +2,128 @@
 // Reads player state (volume, like, shuffle, repeat, videoId) and executes widget commands.
 (function () {
   const CHANNEL = "SMART_WIDGETS_YT_MAIN";
+  const VIDEO_CHANNEL = "SMART_WIDGETS_YT_VIDEO";
+  const VIDEO_CHUNK_URL = "http://127.0.0.1:43825/ytm_video/chunk";
   const IS_YTM = location.hostname === "music.youtube.com";
 
   let lastSerialized = "";
+  let lastClockPushMs = 0;
   let cachedNativeVol = { volume: 1.0, muted: false };
   let cachedMainArtUrl = "";
+  let cachedTelemetry = {
+    videoId: "",
+    currentTimeMs: 0,
+    durationMs: 0,
+    playbackRate: 1.0,
+    videoWidth: 0,
+    videoHeight: 0,
+    hasVideo: false,
+    musicVideoType: "",
+    ytmAvMode: "",
+    linkedVideoId: "",
+    qualityLabel: "",
+    availableQualities: [],
+    mseHooked: false,
+  };
   let reqCounter = 0;
   let boundVideo = null;
+  let useBackgroundVideoRelay = false;
+  let videoUploadChain = Promise.resolve();
 
-  function requestNativeVolume(action, volume) {
+  function postToPage(action, extra) {
     reqCounter += 1;
     window.postMessage(
       {
         channel: CHANNEL,
         direction: "to_page",
         action,
-        volume,
         reqId: reqCounter,
+        ...(extra || {}),
       },
       "*"
     );
   }
 
+  function requestNativeVolume(action, volume) {
+    postToPage(action, { volume });
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = "";
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      const slice = bytes.subarray(i, Math.min(bytes.length, i + step));
+      bin += String.fromCharCode.apply(null, slice);
+    }
+    return btoa(bin);
+  }
+
+  async function deliverVideoChunk(meta, bytes) {
+    if (!IS_YTM || !bytes || bytes.byteLength === 0) return;
+
+    if (!useBackgroundVideoRelay) {
+      try {
+        const qs = new URLSearchParams({
+          videoId: String(meta.videoId || ""),
+          mime: String(meta.mimeType || ""),
+          sbId: String(meta.sbId || 0),
+          seq: String(meta.seq || 0),
+          isInit: meta.isInit ? "1" : "0",
+        });
+        const resp = await fetch(`${VIDEO_CHUNK_URL}?${qs.toString()}`, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: bytes,
+        });
+        if (resp && resp.ok) {
+          return;
+        }
+      } catch (_err) {
+        useBackgroundVideoRelay = true;
+      }
+    }
+
+    // Universal MV3 fallback via background Service Worker binary WebSocket frame
+    try {
+      const b64 = bytesToBase64(bytes);
+      await chrome.runtime.sendMessage({
+        type: "ytm_video_chunk_b64",
+        videoId: String(meta.videoId || ""),
+        mimeType: String(meta.mimeType || ""),
+        sbId: Number(meta.sbId || 0),
+        seq: Number(meta.seq || 0),
+        isInit: Boolean(meta.isInit),
+        dataB64: b64,
+      });
+    } catch (_err) {}
+  }
+
+  function enqueueVideoChunk(msg) {
+    if (!IS_YTM || !msg || !(msg.buffer instanceof ArrayBuffer)) return;
+    const bytes = new Uint8Array(msg.buffer);
+    if (bytes.byteLength === 0) return;
+    const meta = {
+      videoId: msg.videoId || cachedTelemetry.videoId || extractVideoId(),
+      mimeType: msg.mimeType || "",
+      sbId: Number(msg.sbId || 0),
+      seq: Number(msg.seq || 0),
+      isInit: Boolean(msg.isInit),
+    };
+    videoUploadChain = videoUploadChain
+      .then(() => deliverVideoChunk(meta, bytes))
+      .catch(() => {});
+  }
+
   window.addEventListener("message", (event) => {
-    if (event.source !== window || !event.data || event.data.channel !== CHANNEL) {
+    if (event.source !== window || !event.data) {
+      return;
+    }
+    if (event.data.channel === VIDEO_CHANNEL && event.data.direction === "from_page_video") {
+      enqueueVideoChunk(event.data);
+      return;
+    }
+    if (event.data.channel !== CHANNEL) {
       return;
     }
     if (event.data.direction === "from_page") {
@@ -42,6 +140,10 @@
           volume: Math.max(0, Math.min(1, event.data.volume)),
           muted: Boolean(event.data.muted),
         };
+        changed = true;
+      }
+      if (event.data.telemetry && typeof event.data.telemetry === "object") {
+        cachedTelemetry = { ...cachedTelemetry, ...event.data.telemetry };
         changed = true;
       }
       if (changed) {
@@ -220,11 +322,29 @@
     const meta = readMetadata();
     const isPlaying = Boolean(video && !video.paused && !video.ended && video.readyState >= 2);
     const vol = cachedNativeVol.muted ? 0.0 : cachedNativeVol.volume;
+    const vid = extractVideoId() || String(cachedTelemetry.videoId || "");
+    const curMs = (video && Number.isFinite(video.currentTime) && video.currentTime >= 0)
+      ? Math.round(video.currentTime * 1000)
+      : Number(cachedTelemetry.currentTimeMs || 0);
+    const durMs = (video && Number.isFinite(video.duration) && video.duration > 0)
+      ? Math.round(video.duration * 1000)
+      : Number(cachedTelemetry.durationMs || 0);
+    const rate = (video && Number.isFinite(video.playbackRate) && video.playbackRate > 0)
+      ? Math.round(video.playbackRate * 1000) / 1000
+      : Number(cachedTelemetry.playbackRate || 1.0);
+    const vw = video ? Number(video.videoWidth || 0) : Number(cachedTelemetry.videoWidth || 0);
+    const vh = video ? Number(video.videoHeight || 0) : Number(cachedTelemetry.videoHeight || 0);
+    const isAtv = cachedTelemetry.musicVideoType === "MUSIC_VIDEO_TYPE_ATV";
+    const hasVideo = Boolean(
+      IS_YTM &&
+      !isAtv &&
+      ((vw > 0 && vh > 0) || Boolean(cachedTelemetry.hasVideo))
+    );
 
     return {
       site: IS_YTM ? "youtube_music" : "youtube",
       url: location.href,
-      videoId: extractVideoId(),
+      videoId: vid,
       title: meta.title,
       artist: meta.artist,
       artUrl: readArtworkUrl(),
@@ -234,16 +354,32 @@
       liked: readLikedState(),
       shuffle: readShuffleState(),
       loopStatus: readLoopStatus(),
+      currentTimeMs: curMs,
+      durationMs: durMs,
+      playbackRate: rate,
+      videoWidth: vw,
+      videoHeight: vh,
+      hasVideo,
+      musicVideoType: String(cachedTelemetry.musicVideoType || ""),
+      ytmAvMode: String(cachedTelemetry.ytmAvMode || ""),
+      linkedVideoId: String(cachedTelemetry.linkedVideoId || ""),
+      qualityLabel: String(cachedTelemetry.qualityLabel || ""),
+      mseHooked: Boolean(cachedTelemetry.mseHooked),
     };
   }
 
   function pushState(force) {
     const state = buildState();
-    const serialized = JSON.stringify(state);
-    if (!force && serialized === lastSerialized) {
+    const dedupState = { ...state };
+    delete dedupState.currentTimeMs;
+    const serialized = JSON.stringify(dedupState);
+    const nowMs = Date.now();
+    const clockHeartbeatDue = Boolean(state.isPlaying && (nowMs - lastClockPushMs) >= 3000);
+    if (!force && serialized === lastSerialized && !clockHeartbeatDue) {
       return;
     }
     lastSerialized = serialized;
+    lastClockPushMs = nowMs;
     try {
       chrome.runtime.sendMessage({ type: "tab_state", state }).catch(() => {});
     } catch (_err) {}
@@ -257,10 +393,18 @@
         requestNativeVolume("get_volume");
         pushState(false);
       };
+      const onSeekOrPlay = () => {
+        requestNativeVolume("get_volume");
+        pushState(true);
+      };
       video.addEventListener("volumechange", onChange);
-      video.addEventListener("play", onChange);
-      video.addEventListener("pause", onChange);
-      video.addEventListener("loadedmetadata", onChange);
+      video.addEventListener("play", onSeekOrPlay);
+      video.addEventListener("playing", onSeekOrPlay);
+      video.addEventListener("pause", onSeekOrPlay);
+      video.addEventListener("seeked", onSeekOrPlay);
+      video.addEventListener("ratechange", onSeekOrPlay);
+      video.addEventListener("resize", onChange);
+      video.addEventListener("loadedmetadata", onSeekOrPlay);
     }
     if (IS_YTM) {
       const slider = document.querySelector("#volume-slider");
@@ -321,6 +465,70 @@
           pushState(true);
         }
       }
+      return;
+    }
+
+    if (action === "next_track") {
+      const btn = IS_YTM
+        ? (
+            document.querySelector("ytmusic-player-bar .next-button") ||
+            document.querySelector('ytmusic-player-bar button[aria-label*="Next" i]') ||
+            document.querySelector('ytmusic-player-bar button[aria-label*="Suivant" i]')
+          )
+        : document.querySelector("a.ytp-next-button");
+      if (btn) {
+        btn.click();
+        setTimeout(() => pushState(true), 250);
+      }
+      return;
+    }
+
+    if (action === "previous_track") {
+      const btn = IS_YTM
+        ? (
+            document.querySelector("ytmusic-player-bar .previous-button") ||
+            document.querySelector('ytmusic-player-bar button[aria-label*="Previous" i]') ||
+            document.querySelector('ytmusic-player-bar button[aria-label*="Précédent" i]') ||
+            document.querySelector('ytmusic-player-bar button[aria-label*="Precedent" i]')
+          )
+        : document.querySelector("a.ytp-prev-button");
+      if (btn) {
+        btn.click();
+        setTimeout(() => pushState(true), 250);
+      }
+      return;
+    }
+
+    if (action === "play") {
+      const video = getVideo();
+      if (video && video.paused) {
+        video.play().catch(() => {});
+        setTimeout(() => pushState(true), 120);
+      }
+      return;
+    }
+
+    if (action === "pause") {
+      const video = getVideo();
+      if (video && !video.paused) {
+        video.pause();
+        setTimeout(() => pushState(true), 120);
+      }
+      return;
+    }
+
+    if (action === "set_video_wallpaper_config" && IS_YTM) {
+      postToPage("set_video_wallpaper_config", {
+        enabled: Boolean(msg.enabled),
+        targetHeight: Number(msg.targetHeight || 720),
+        targetQuality: String(msg.targetQuality || ""),
+      });
+      setTimeout(() => pushState(true), 200);
+      return;
+    }
+
+    if (action === "replay_ytm_video" && IS_YTM) {
+      postToPage("replay_ytm_video", {});
     }
   }
 

@@ -17,6 +17,10 @@ Item {
     readonly property color kdeAccentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
                                             ? ThemeTokens.accentColor
                                             : "#E8C02E"
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#FFFFFF"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : Qt.rgba(1, 1, 1, 0.78)
+    readonly property color textMuted: isLightMode ? "#263245" : Qt.rgba(1, 1, 1, 0.58)
     readonly property real innerRadiusScale: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.effectiveInnerRadiusScale !== undefined)
                                              ? Math.max(0.0, Math.min(1.5, Number(WidgetHost.effectiveInnerRadiusScale)))
                                              : 1.0
@@ -24,7 +28,10 @@ Item {
     readonly property real mediaTintIntensity: svc ? Math.max(0.0, Math.min(1.0, Number(svc.mediaTintIntensity))) : 0.42
     readonly property string albumAccentMode: svc ? String(svc.albumAccentMode) : "mono"
     readonly property var albumAccents: svc ? svc.albumAccents : []
-    readonly property color targetAccentColor: (useAlbumColors && svc) ? svc.albumAccentColor : kdeAccentColor
+    readonly property color rawTargetAccentColor: (useAlbumColors && svc) ? svc.albumAccentColor : kdeAccentColor
+    readonly property color targetAccentColor: (isLightMode && typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptColorForLightMode)
+                                               ? WidgetHost.adaptColorForLightMode(rawTargetAccentColor)
+                                               : rawTargetAccentColor
     // Scaled smoothly by Settings -> Appearance -> Glassy -> Media Tint Intensity (0%..100%)
     readonly property color targetGlassTint: (useAlbumColors && svc && mediaTintIntensity > 0.005)
                                              ? Qt.rgba(
@@ -36,7 +43,7 @@ Item {
                                                        svc.albumBgTint.a * mediaTintIntensity * (albumAccentMode === "mono" ? 1.35 : 0.95)
                                                    )
                                                )
-                                             : Qt.rgba(0.08, 0.09, 0.14, 0.22)
+                                             : (isLightMode ? Qt.rgba(0.96, 0.98, 1.0, 0.08) : Qt.rgba(0.08, 0.09, 0.14, 0.22))
 
     property color accentColor: targetAccentColor
     property color panelGlassTint: targetGlassTint
@@ -458,10 +465,58 @@ Item {
                             anchors.rightMargin: 7
                             horizontalAlignment: Text.AlignHCenter
                             text: root.playerName
-                            color: Qt.rgba(1, 1, 1, 0.88)
+                            color: root.textSecondary
                             font.pixelSize: 10
                             font.bold: true
                             elide: Text.ElideRight
+                        }
+                    }
+
+                    GlassSurface {
+                        id: storyboardBtnPill
+                        visible: Boolean(root.svc && root.svc.hasStoryboardAddon)
+                        height: 20
+                        width: sbPillRow.implicitWidth + 14
+                        radius: 10
+                        variant: "button"
+                        active: Boolean(root.svc && root.svc.storyboardActive)
+                        tintColor: active ? root.accentColor : Qt.rgba(0, 0, 0, 0)
+                        hovered: sbPillMouse.containsMouse
+                        pressed: sbPillMouse.pressed
+
+                        Row {
+                            id: sbPillRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            SvgIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "image"
+                                size: 11
+                                tint: storyboardBtnPill.active ? root.accentColor : root.textSecondary
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Storyboard"
+                                color: storyboardBtnPill.active ? root.accentColor : root.textSecondary
+                                font.pixelSize: 10
+                                font.bold: true
+                            }
+                        }
+
+                        MouseArea {
+                            id: sbPillMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { if (root.svc) root.svc.toggleStoryboardWidget() }
+                        }
+
+                        GlassTooltip {
+                            text: "Open osu! Storyboard Wallpaper (Demo, osu!lazer Sync, Folder)"
+                            hovered: sbPillMouse.containsMouse && !sbPillMouse.pressed
+                            preferBelow: true
                         }
                     }
                 }
@@ -500,7 +555,7 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     text: root.trackTitle
-                    color: "#FFFFFF"
+                    color: root.textPrimary
                     font.pixelSize: 20
                     font.bold: true
                     elide: Text.ElideRight
@@ -513,7 +568,7 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     text: root.trackArtist
-                    color: Qt.rgba(1, 1, 1, 0.72)
+                    color: root.textSecondary
                     font.pixelSize: 13
                     elide: Text.ElideRight
                 }
@@ -679,7 +734,7 @@ Item {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.totalText
-                        color: Qt.rgba(1, 1, 1, 0.56)
+                        color: root.textMuted
                         font.pixelSize: 11
                         font.family: "monospace"
                     }
@@ -923,7 +978,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(76, implicitWidth)
                                 text: root.activeSinkName
-                                color: Qt.rgba(1, 1, 1, 0.85)
+                                color: root.textSecondary
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -1172,7 +1227,7 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     text: root.trackTitle
-                    color: "#FFFFFF"
+                    color: root.textPrimary
                     font.pixelSize: 14
                     font.bold: true
                     elide: Text.ElideRight
@@ -1185,7 +1240,7 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     text: root.trackArtist + " - " + root.elapsedText + "/" + root.totalText
-                    color: Qt.rgba(1, 1, 1, 0.68)
+                    color: root.textMuted
                     font.pixelSize: 11
                     elide: Text.ElideRight
                 }
@@ -1362,7 +1417,7 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Synced Lyrics"
-                        color: "#FFFFFF"
+                        color: root.textPrimary
                         font.pixelSize: 13
                         font.bold: true
                     }
@@ -1480,7 +1535,7 @@ Item {
                     rightPadding: 16
                     text: root.plainLyrics
                     wrapMode: Text.WordWrap
-                    color: Qt.rgba(1, 1, 1, 0.78)
+                    color: root.textSecondary
                     font.pixelSize: 12
                 }
             }
@@ -1511,7 +1566,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: root.lyricsLoading ? "Loading lyrics..." : "No lyrics"
-                        color: Qt.rgba(1, 1, 1, 0.62)
+                        color: root.textMuted
                         font.pixelSize: 13
                         font.bold: !root.lyricsLoading
                     }

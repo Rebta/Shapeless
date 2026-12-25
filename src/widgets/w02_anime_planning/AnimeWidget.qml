@@ -14,9 +14,15 @@ Item {
     height: 280
 
     readonly property bool svcAvailable: (typeof AnimeService !== "undefined" && AnimeService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
     readonly property real innerRadiusScale: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.effectiveInnerRadiusScale !== undefined)
                                              ? Math.max(0.0, Math.min(1.5, Number(WidgetHost.effectiveInnerRadiusScale)))
                                              : 1.0
@@ -194,7 +200,7 @@ Item {
                                 text: root.setupRequired
                                       ? (root.accountStatus === "USERNAME_REQUIRED" ? "MAL USERNAME REQUIRED" : "MAL SETUP REQUIRED")
                                       : ("TODAY: " + root.airingTodayCount + " AIRING")
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 10
                                 font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
@@ -224,7 +230,7 @@ Item {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "PREV"
-                                color: "#94A3B8"
+                                color: root.textMuted
                                 font.pixelSize: 8
                                 font.bold: true
                             }
@@ -437,7 +443,7 @@ Item {
                                     text: root.accountStatus === "USERNAME_REQUIRED"
                                           ? "MyAnimeList Username Required"
                                           : "MyAnimeList Setup Required"
-                                    color: "#F8FAFC"
+                                    color: root.textPrimary
                                     font.pixelSize: 14
                                     font.bold: true
                                 }
@@ -447,7 +453,7 @@ Item {
                                     text: root.statusMessage.length > 0
                                           ? root.statusMessage
                                           : "Connect MAL PKCE OAuth2 via Settings Hub to sync watching list, AniList airing times, and stream links."
-                                    color: "#CBD5E1"
+                                    color: root.textSecondary
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 3
@@ -584,7 +590,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: String(root.activeItem.airing_time_local || "--:--")
                                           + " (" + String(root.activeItem.countdown_text || "") + ")"
-                                    color: "#E2E8F0"
+                                    color: root.textSecondary
                                     font.pixelSize: 10
                                     elide: Text.ElideRight
                                 }
@@ -594,7 +600,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: String(root.activeItem.title || "")
-                                color: "#FFFFFF"
+                                color: root.textPrimary
                                 font.pixelSize: 15
                                 font.bold: true
                                 wrapMode: Text.WordWrap
@@ -613,7 +619,7 @@ Item {
 
                                     Text {
                                         text: String(root.activeItem.episode_progress_text || "EPISODE 00 / ??")
-                                        color: "#CBD5E1"
+                                        color: root.textSecondary
                                         font.pixelSize: 11
                                         font.bold: true
                                     }
@@ -659,7 +665,7 @@ Item {
 
                                         Text {
                                             text: "1 Ep"
-                                            color: "#FFFFFF"
+                                            color: root.textPrimary
                                             font.pixelSize: 10
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -716,7 +722,7 @@ Item {
 
                                         Text {
                                             text: Boolean(root.activeItem.has_stream_site) ? "Watch" : "Open MAL"
-                                            color: "#F8FAFC"
+                                            color: root.textPrimary
                                             font.pixelSize: 11
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -769,7 +775,7 @@ Item {
 
                                         Text {
                                             text: String(root.activeItem.lang_primary_label || "SUB")
-                                            color: "#FFFFFF"
+                                            color: root.textPrimary
                                             font.pixelSize: 10
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -821,7 +827,7 @@ Item {
 
                                         Text {
                                             text: String(root.activeItem.lang_dub_label || "DUB")
-                                            color: "#FFFFFF"
+                                            color: root.textPrimary
                                             font.pixelSize: 10
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -919,7 +925,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: String(modelData.countdown_text || "")
-                                    color: "#94A3B8"
+                                    color: root.textMuted
                                     font.pixelSize: 9
                                     elide: Text.ElideRight
                                 }
@@ -927,7 +933,7 @@ Item {
                                 Text {
                                     visible: text.length > 0
                                     text: String(modelData.preferred_lang_label || "")
-                                    color: "#E2E8F0"
+                                    color: root.textSecondary
                                     font.pixelSize: 8
                                     font.bold: true
                                 }
@@ -936,7 +942,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: String(modelData.title || "")
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 11
                                 font.bold: true
                                 elide: Text.ElideRight
@@ -945,7 +951,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: String(modelData.episode_progress_text || "")
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 9
                                 elide: Text.ElideRight
                             }
@@ -1020,7 +1026,7 @@ Item {
                         text: root.setupRequired
                               ? "ANIME: SETUP REQUIRED"
                               : ("ANIME TODAY (" + root.airingTodayCount + ")")
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 11
                         font.bold: true
                         elide: Text.ElideRight
@@ -1100,7 +1106,7 @@ Item {
                             text: root.hasActiveItem
                                   ? String(root.activeItem.title || "")
                                   : "Connect MyAnimeList in Settings"
-                            color: "#FFFFFF"
+                            color: root.textPrimary
                             font.pixelSize: 13
                             font.bold: true
                             elide: Text.ElideRight
@@ -1123,7 +1129,7 @@ Item {
                                          + " | " + String(root.activeItem.countdown_text || "")
                                          + " | " + String(root.activeItem.episode_progress_text || ""))
                                       : "No active schedule"
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -1160,7 +1166,7 @@ Item {
                                     Text {
                                         readonly property string prefLbl: String(root.activeItem.preferred_lang_label || "")
                                         text: prefLbl.length > 0 ? ("Watch (" + prefLbl + ")") : "Watch"
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 10
                                         font.bold: true
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1207,7 +1213,7 @@ Item {
 
                                     Text {
                                         text: "1"
-                                        color: "#FFFFFF"
+                                        color: root.textPrimary
                                         font.pixelSize: 10
                                         font.bold: true
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1284,7 +1290,7 @@ Item {
                     text: root.hasActiveItem
                           ? String(root.activeItem.studio || "Series Details")
                           : "Seasonal Schedule"
-                    color: "#F8FAFC"
+                    color: root.textPrimary
                     font.pixelSize: 12
                     font.bold: true
                     elide: Text.ElideRight
@@ -1367,7 +1373,7 @@ Item {
                         text: root.hasActiveItem
                               ? String(root.activeItem.synopsis || "No synopsis available.")
                               : "Select an anime from your schedule to inspect its synopsis, studio, and stream options."
-                        color: "#CBD5E1"
+                        color: root.textSecondary
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -1409,7 +1415,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: modelData.label
-                            color: activeDay ? "#FFFFFF" : "#CBD5E1"
+                            color: activeDay ? root.textPrimary : root.textSecondary
                             font.pixelSize: 8
                             font.bold: true
                         }
@@ -1475,7 +1481,7 @@ Item {
                         width: parent.width - 104
                         anchors.verticalCenter: parent.verticalCenter
                         text: String(modelData.title || "")
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 10
                         font.bold: isSel
                         elide: Text.ElideRight
@@ -1486,7 +1492,7 @@ Item {
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Ep " + String(modelData.num_episodes_watched || 0)
-                        color: "#CBD5E1"
+                        color: root.textSecondary
                         font.pixelSize: 9
                     }
 
@@ -1509,7 +1515,7 @@ Item {
                     text: root.selectedDay === "all"
                           ? "No anime in list"
                           : "No currently airing anime on this day"
-                    color: "#94A3B8"
+                    color: root.textMuted
                     font.pixelSize: 10
                 }
             }

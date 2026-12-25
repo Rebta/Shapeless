@@ -641,6 +641,15 @@ class MusicService(QObject):
     def isFullscreen(self) -> bool:
         return self._svc.is_fullscreen
 
+    @Property(bool, notify=stateChanged)
+    def hasStoryboardAddon(self) -> bool:  # noqa: N802
+        return "ext_osu_storyboard" in self._svc.daemon.plugins
+
+    @Property(bool, notify=stateChanged)
+    def storyboardActive(self) -> bool:  # noqa: N802
+        sb = self._svc.daemon.services.get("ext_osu_storyboard")
+        return bool(sb is not None and getattr(sb, "active_entry", None) is not None)
+
     # ------------------------------------------------------------------
     # PipeWire Sinks Properties
     # ------------------------------------------------------------------
@@ -727,6 +736,10 @@ class MusicService(QObject):
     @Slot(int)
     def selectOutputSink(self, sink_id: int) -> None:
         self._svc.schedule_action("select_sink", {"sink_id": int(sink_id)})
+
+    @Slot()
+    def toggleStoryboardWidget(self) -> None:  # noqa: N802
+        self._svc.schedule_action("toggle_storyboard_widget", {})
 
 
 class MusicPlayerService(BaseWidgetService):
@@ -1762,5 +1775,12 @@ class MusicPlayerService(BaseWidgetService):
             if ok:
                 await self.refresh_sinks()
             return {"ok": ok, "sink_id": nxt["id"], "sink_name": nxt["name"]}
+
+        if action == "toggle_storyboard_widget":
+            await self.daemon.ipc_bus.publish(
+                "toggle_widget",
+                {"widget_id": "ext_osu_storyboard", "source": "music_widget"},
+            )
+            return {"ok": True}
 
         return await super().handle_action(action, args)

@@ -13,27 +13,31 @@ Item {
     implicitHeight: 680
 
     readonly property bool hasService: (typeof SettingsService !== "undefined" && SettingsService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
     readonly property real innerRadiusScale: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.effectiveInnerRadiusScale !== undefined)
                                              ? Math.max(0.0, Math.min(1.5, Number(WidgetHost.effectiveInnerRadiusScale)))
                                              : (root.hasService ? SettingsService.effectiveInnerRadiusScale : 1.0)
-    readonly property color textPrimary: "#F8FAFC"
-    readonly property color textSecondary: "#CBD5E1"
-    readonly property color textMuted: "#94A3B8"
-    readonly property color surfaceCard: Qt.rgba(1.0, 1.0, 1.0, 0.055)
-    readonly property color surfaceCardHover: Qt.rgba(1.0, 1.0, 1.0, 0.085)
-    readonly property color surfaceInput: Qt.rgba(0.04, 0.05, 0.10, 0.34)
-    readonly property color surfaceBorder: Qt.rgba(1.0, 1.0, 1.0, 0.14)
-    readonly property color okGreen: "#22C55E"
-    readonly property color warnAmber: "#F59E0B"
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
+    readonly property color surfaceCard: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.055) : Qt.rgba(1.0, 1.0, 1.0, 0.055)
+    readonly property color surfaceCardHover: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.095) : Qt.rgba(1.0, 1.0, 1.0, 0.085)
+    readonly property color surfaceInput: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.08) : Qt.rgba(0.04, 0.05, 0.10, 0.34)
+    readonly property color surfaceBorder: isLightMode ? Qt.rgba(0.06, 0.09, 0.16, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.14)
+    readonly property color okGreen: isLightMode ? "#047857" : "#22C55E"
+    readonly property color warnAmber: isLightMode ? "#B45309" : "#F59E0B"
 
     property int currentTab: 0
     property bool legacyAccountsExpanded: false
     property bool aiAdvancedExpanded: false
     property bool systemTechExpanded: false
     property real statusPulse: 0.0
+    readonly property bool aiEnabled: root.hasService ? SettingsService.aiFeaturesEnabled : true
 
     readonly property var navItems: [
         { id: "appearance", title: "Appearance", icon: "sparkle", tip: "Glass optics, accent color, corners, and UI scale" },
@@ -78,6 +82,8 @@ Item {
         width: 48
         height: 26
         radius: 13
+        opacity: toggleRoot.enabled ? 1.0 : 0.45
+        Behavior on opacity { NumberAnimation { duration: 140 } }
         variant: "input"
         recessed: true
         active: checked
@@ -111,8 +117,10 @@ Item {
                 width: (toggleRoot.neuroAmount > 0.05) ? 6 : (parent.width - 2)
                 height: width
                 radius: Math.min((width / 2) * toggleThumb.hostInnerRadiusScale, width / 2)
-                color: (toggleRoot.neuroAmount > 0.05 && toggleRoot.checked) ? root.accentColor : "#F8FAFC"
-                opacity: (toggleRoot.neuroAmount > 0.05) ? (toggleRoot.checked ? 0.85 : 0.25) : 0.90
+                color: (toggleRoot.neuroAmount > 0.05 && toggleRoot.checked)
+                       ? root.accentColor
+                       : (root.isLightMode ? "#334155" : "#F8FAFC")
+                opacity: (toggleRoot.neuroAmount > 0.05) ? (toggleRoot.checked ? 0.90 : (root.isLightMode ? 0.55 : 0.25)) : 0.90
                 Behavior on opacity { NumberAnimation { duration: 160 } }
                 Behavior on width { NumberAnimation { duration: 160 } }
             }
@@ -123,7 +131,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             preventStealing: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: toggleRoot.enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
             onClicked: toggleRoot.toggled(!toggleRoot.checked)
         }
 
@@ -607,7 +615,7 @@ Item {
         anchors.fill: parent
         widgetId: "09_settings_hub"
         isCompact: false
-        glassTint: Qt.rgba(0.05, 0.06, 0.12, 0.14)
+        glassTint: root.isLightMode ? Qt.rgba(0.96, 0.98, 1.0, 0.08) : Qt.rgba(0.05, 0.06, 0.12, 0.14)
         primaryRect: Qt.rect(0, 0, width, height)
 
         RowLayout {
@@ -690,7 +698,7 @@ Item {
                     Rectangle {
                         Layout.fillWidth: true
                         height: 1
-                        color: Qt.rgba(1.0, 1.0, 1.0, 0.08)
+                        color: root.surfaceBorder
                     }
 
                     // Navigation Items with Sliding Accent Indicator
@@ -759,6 +767,21 @@ Item {
                                             font.pixelSize: 12
                                             font.weight: selected ? Font.DemiBold : Font.Normal
                                             elide: Text.ElideRight
+                                        }
+                                        GlassSurface {
+                                            visible: modelData.id === "ai_companion" && !root.aiEnabled
+                                            radius: 6
+                                            implicitWidth: navAiOffTxt.implicitWidth + 10
+                                            implicitHeight: 16
+                                            variant: "chip"
+                                            Text {
+                                                id: navAiOffTxt
+                                                anchors.centerIn: parent
+                                                text: "OFF"
+                                                color: root.warnAmber
+                                                font.pixelSize: 8
+                                                font.weight: Font.Bold
+                                            }
                                         }
                                     }
 
@@ -1426,7 +1449,7 @@ Item {
                                                         anchorItem,
                                                         [
                                                             "#0d1017", "#141c28", "#171e29", "#1e2433", "#2b2e35", "#353945",
-                                                            "#152528", "#1b2c2a", "#231c2e", "#2d2233", "#2d2520", "#3a342e"
+                                                            "#e6ebf2", "#eef2f8", "#f2efe9", "#e2e8f0", "#dce6e2", "#ece6f0"
                                                         ]
                                                     )
                                                 }
@@ -1516,12 +1539,61 @@ Item {
                                         color: root.surfaceBorder
                                     }
 
-                                    // Glassy Optical Parameters
+                                    // Glassy Optical Parameters + Separate Saved Dark/Light Glass Toggle
+                                    RowLayout {
+                                        visible: tab0Col.isGlassy
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text {
+                                                text: "Glass Profile (Dark / Light)"
+                                                color: root.textPrimary
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Text {
+                                                text: "Saves separate gain, contrast & blur tuning for Dark Glass and Light Glass"
+                                                color: root.textMuted
+                                                font.pixelSize: 9
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Row {
+                                            spacing: 5
+                                            readonly property bool isLightGlass: root.hasService && Boolean(SettingsService.glassLightMode)
+
+                                            ActionPill {
+                                                label: "Dark Glass"
+                                                compact: true
+                                                primary: !parent.isLightGlass
+                                                tooltip: "Darkened, high-contrast saturated glass (saves independently)"
+                                                onClicked: {
+                                                    if (root.hasService) SettingsService.setAppearanceParam("glass_light_mode", false)
+                                                }
+                                            }
+                                            ActionPill {
+                                                label: "Light Glass"
+                                                compact: true
+                                                primary: parent.isLightGlass
+                                                tooltip: "Lightened, low-contrast luminous glass with dark ink text (saves independently)"
+                                                onClicked: {
+                                                    if (root.hasService) SettingsService.setAppearanceParam("glass_light_mode", true)
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     GlassSlider {
                                         visible: tab0Col.isGlassy
                                         label: "Glass Gain"
+                                        tooltip: "Below 100% darkens glass; above 100% lightens toward bright frosted crystal"
                                         minValue: 0.1
-                                        maxValue: 1.0
+                                        maxValue: 2.0
                                         step: 0.05
                                         value: root.hasService ? SettingsService.glassGain : 0.65
                                         valueText: Math.round(shownValue * 100) + "%"
@@ -1587,7 +1659,7 @@ Item {
                                     GlassSlider {
                                         visible: tab0Col.isGlassy
                                         label: "Contrast"
-                                        minValue: 0.5
+                                        minValue: 0.25
                                         maxValue: 2.0
                                         step: 0.05
                                         value: root.hasService ? SettingsService.contrast : 1.15
@@ -2319,7 +2391,9 @@ Item {
                                                 readonly property bool isExpanded: widgetsStudioRoot.expandedWidgetId === String(modelData.widget_id)
                                                 readonly property bool beingDragged: widgetsStudioRoot.isDragging && widgetsStudioRoot.draggingWidgetId === String(modelData.widget_id)
                                                 readonly property string cardScreen: String(modelData.screen || "")
-                                                readonly property string cardBadgeText: (cardScreen.length > 0 ? (String(modelData.screen_label || cardScreen) + " - ") : "") + String(modelData.anchor_label || "Top-Left")
+                                                readonly property string cardBadgeText: Boolean(modelData.ai_locked)
+                                                                                        ? "AI Disabled"
+                                                                                        : ((cardScreen.length > 0 ? (String(modelData.screen_label || cardScreen) + " - ") : "") + String(modelData.anchor_label || "Top-Left"))
 
                                                 Layout.fillWidth: true
                                                 implicitHeight: wCardCol.implicitHeight + 14
@@ -2455,8 +2529,11 @@ Item {
                                                         }
 
                                                         GlassToggle {
+                                                            enabled: !Boolean(modelData.ai_locked)
                                                             checked: isOn
-                                                            tooltip: isOn ? "Disable this widget" : "Enable this widget"
+                                                            tooltip: Boolean(modelData.ai_locked)
+                                                                     ? "Integrated AI features are disabled. Re-enable them in AI Companion settings."
+                                                                     : (isOn ? "Disable this widget" : "Enable this widget")
                                                             onToggled: function(v) {
                                                                 if (root.hasService) {
                                                                     SettingsService.setWidgetEnabled(modelData.widget_id, v)
@@ -4027,12 +4104,129 @@ Item {
                             width: parent.width
                             spacing: 10
 
+                            // Master Integrated AI Features Toggle Card
+                            GlassSurface {
+                                Layout.fillWidth: true
+                                implicitHeight: aiMasterCol.implicitHeight + 22
+                                radius: 14
+                                variant: "card"
+                                active: root.aiEnabled
+
+                                ColumnLayout {
+                                    id: aiMasterCol
+                                    anchors.fill: parent
+                                    anchors.margins: 11
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+
+                                        SvgIcon {
+                                            name: "cpu_telemetry"
+                                            size: 18
+                                            tint: root.aiEnabled ? root.accentColor : root.textMuted
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+
+                                            RowLayout {
+                                                spacing: 6
+                                                Text {
+                                                    text: "Integrated AI Features"
+                                                    color: root.textPrimary
+                                                    font.pixelSize: 13
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                GlassSurface {
+                                                    radius: 6
+                                                    implicitWidth: aiStateChipTxt.implicitWidth + 10
+                                                    implicitHeight: 16
+                                                    variant: "chip"
+                                                    active: root.aiEnabled
+                                                    Text {
+                                                        id: aiStateChipTxt
+                                                        anchors.centerIn: parent
+                                                        text: root.aiEnabled ? "ACTIVE" : "DISABLED"
+                                                        color: root.aiEnabled ? root.okGreen : root.warnAmber
+                                                        font.pixelSize: 8
+                                                        font.weight: Font.Bold
+                                                    }
+                                                }
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: root.aiEnabled
+                                                      ? "Local LLM, bilingual voice/TTS, Memory Brain, cloud offload, and the AI Companion widget are active."
+                                                      : "All integrated AI features are turned off. Local models, voice pipelines, cloud offload, and the AI widget are stopped (0 MB RAM/VRAM footprint)."
+                                                color: root.textSecondary
+                                                font.pixelSize: 10
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+
+                                        GlassToggle {
+                                            checked: root.aiEnabled
+                                            tooltip: root.aiEnabled
+                                                     ? "Disable all integrated AI features and free RAM/VRAM immediately"
+                                                     : "Enable integrated AI features and start the AI Companion"
+                                            onToggled: function(v) {
+                                                if (root.hasService) SettingsService.setAiFeaturesEnabled(v)
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: root.aiEnabled
+                                        Layout.fillWidth: true
+                                        height: 1
+                                        color: root.surfaceBorder
+                                    }
+
+                                    RowLayout {
+                                        visible: root.aiEnabled
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text {
+                                                text: "Cloud Offloading (agy CLI)"
+                                                color: root.textPrimary
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Text {
+                                                text: "Allow the AI Companion to delegate heavy tasks and dream cycles to the agy CLI."
+                                                color: root.textMuted
+                                                font.pixelSize: 10
+                                            }
+                                        }
+
+                                        GlassToggle {
+                                            checked: root.hasService ? SettingsService.cloudOffloadEnabled : true
+                                            tooltip: "Toggle agy CLI cloud offloading (OFF = 100% local AI mode)"
+                                            onToggled: function(v) {
+                                                if (root.hasService) SettingsService.setAiParam("cloud_offload_enabled", v)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Clean Core Model & Memory Card
                             GlassSurface {
                                 Layout.fillWidth: true
                                 implicitHeight: aiMainCol.implicitHeight + 22
                                 radius: 14
                                 variant: "card"
+                                enabled: root.aiEnabled
+                                opacity: root.aiEnabled ? 1.0 : 0.40
+                                Behavior on opacity { NumberAnimation { duration: 180 } }
 
                                 ColumnLayout {
                                     id: aiMainCol
@@ -4103,6 +4297,9 @@ Item {
                                 implicitHeight: aiVoiceCol.implicitHeight + 22
                                 radius: 14
                                 variant: "card"
+                                enabled: root.aiEnabled
+                                opacity: root.aiEnabled ? 1.0 : 0.40
+                                Behavior on opacity { NumberAnimation { duration: 180 } }
 
                                 ColumnLayout {
                                     id: aiVoiceCol
@@ -4361,6 +4558,9 @@ Item {
                                 implicitHeight: aiAdvHeader.height + (root.aiAdvancedExpanded ? aiAdvContent.implicitHeight + 16 : 0) + 16
                                 radius: 14
                                 variant: "card"
+                                enabled: root.aiEnabled
+                                opacity: root.aiEnabled ? 1.0 : 0.40
+                                Behavior on opacity { NumberAnimation { duration: 180 } }
 
                                 Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
@@ -4656,7 +4856,7 @@ Item {
                                             font.pixelSize: 11
                                         }
                                         Text {
-                                            text: (root.hasService ? SettingsService.loadedPluginCount : 0) + " widgets loaded"
+                                            text: (root.hasService ? SettingsService.loadedPluginCount : 0) + " widgets loaded | AI: " + (root.aiEnabled ? "Active" : "Disabled")
                                             color: root.textMuted
                                             font.pixelSize: 10
                                         }
@@ -4932,7 +5132,9 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: pickerCard.effectiveRadius
-                    color: Qt.rgba(0.05, 0.07, 0.11, (pickerCard.uiStyle === "tactile_soft" || pickerCard.uiStyle === "obsidian_flat") ? 0.0 : 0.72)
+                    color: root.isLightMode
+                           ? Qt.rgba(0.95, 0.96, 0.98, (pickerCard.uiStyle === "tactile_soft" || pickerCard.uiStyle === "obsidian_flat") ? 0.0 : 0.88)
+                           : Qt.rgba(0.05, 0.07, 0.11, (pickerCard.uiStyle === "tactile_soft" || pickerCard.uiStyle === "obsidian_flat") ? 0.0 : 0.72)
                 }
 
                 // Absorb clicks inside popover card

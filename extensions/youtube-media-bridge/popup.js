@@ -53,7 +53,10 @@ function render(status) {
     const pct = Math.round((Number(t.volume || 0)) * 100);
     const liked = t.liked === true ? "Liked" : "Not liked";
     const loop = t.loopStatus || "None";
-    meta.textContent = `${t.isPlaying ? "Playing" : "Paused"} | Vol ${pct}% | ${liked} | Loop ${loop}`;
+    const vidInfo = (t.site === "youtube_music" && t.hasVideo)
+      ? ` | Video ${t.videoHeight ? t.videoHeight + "p" : (t.qualityLabel || "ON")}`
+      : "";
+    meta.textContent = `${t.isPlaying ? "Playing" : "Paused"} | Vol ${pct}% | ${liked} | Loop ${loop}${vidInfo}`;
     card.appendChild(title);
     card.appendChild(meta);
     list.appendChild(card);

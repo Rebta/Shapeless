@@ -920,6 +920,11 @@ class AvatarBridge(QObject):
         return "pose3_neutral"
 
     def _compute_status_label(self) -> str:
+        if (
+            not getattr(self._config, "is_enabled", True)
+            or str(self._telemetry.get("active_model", "")).upper() == "DISABLED"
+        ):
+            return "AI DISABLED"
         jobs = self._telemetry.get("cloud_jobs") or []
         active_jobs = [j for j in jobs if str(j.get("status", "")) in ("running", "queued")]
         if active_jobs:
@@ -951,6 +956,28 @@ class AvatarBridge(QObject):
         if "E4B" in upper or "4B" in upper:
             return f"DESKTOP {model}"
         return "STANDBY"
+
+    def set_ai_disabled_state(self) -> None:
+        """Reset live telemetry to zero-footprint disabled state and notify QML."""
+        self._telemetry.update(
+            {
+                "active_model": "Disabled",
+                "vram_mb": 0,
+                "ram_gb": 0.0,
+                "dream_state": "Disabled",
+                "pending_turns": 0,
+                "mic_active": False,
+                "mic_state": "off",
+                "mic_level": 0.0,
+                "mic_error": "",
+                "discord_broadcast": False,
+                "discord_vc_listen": False,
+                "discord_vc_node": "",
+                "cloud_jobs": [],
+                "status_label": "AI DISABLED",
+            }
+        )
+        self.telemetryChanged.emit()
 
     def attach_bus(self, bus: AIBus) -> None:
         """Subscribe bridge handlers to all relevant Widget 07 ``AIBus`` topics."""

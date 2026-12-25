@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import struct
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BRIDGE_HOST = "127.0.0.1"
 DEFAULT_BRIDGE_PORT = 43825
+_MAX_VIDEO_CHUNK_BYTES = 12 * 1024 * 1024
 
 
 @dataclass
@@ -35,6 +37,17 @@ class BrowserMediaState:
     shuffle: bool | None = None
     loop_status: str | None = None  # "None" | "Playlist" | "Track"
     updated_at: float = field(default_factory=time.monotonic)
+    current_time_ms: int = 0
+    duration_ms: int = 0
+    playback_rate: float = 1.0
+    video_width: int = 0
+    video_height: int = 0
+    has_video: bool = False
+    music_video_type: str = ""
+    ytm_av_mode: str = ""
+    linked_video_id: str = ""
+    quality_label: str = ""
+    mse_hooked: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -42,6 +55,7 @@ class BrowserMediaState:
 
 BrowserStateCallback = Callable[[BrowserMediaState | None], Awaitable[None] | None]
 GmailStateCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+VideoChunkCallback = Callable[[dict[str, Any], bytes], Awaitable[None] | None]
 
 
 def _normalize_loop_status(raw: Any) -> str | None:
@@ -72,6 +86,13 @@ def _is_allowed_origin(origin: str) -> bool:
     )
 
 
+def _is_allowed_video_chunk_origin(origin: str) -> bool:
+    clean = (origin or "").strip().lower()
+    if _is_allowed_origin(clean):
+        return True
+    return clean == "https://music.youtube.com"
+
+
 class BrowserBridgeServer:
     """Async localhost WebSocket server bridging the Chrome/Helium YouTube companion extension."""
 
@@ -95,7 +116,49 @@ class BrowserBridgeServer:
         self._tabs: dict[int, BrowserMediaState] = {}
         self._tab_owners: dict[int, web.WebSocketResponse] = {}
         self._gmail_state: dict[str, Any] | None = None
+        self._video_chunk_listeners: list[VideoChunkCallback] = []
+        self._tab_state_listeners: list[BrowserStateCallback] = []
+        self._video_wallpaper_cfg: dict[str, Any] | None = None
         self._running: bool = False
+
+    def subscribe_video_chunks(self, cb: VideoChunkCallback) -> Callable[[], None]:
+        """Subscribe to incoming raw YouTube Music MSE video segments."""
+        self._video_chunk_listeners.append(cb)
+
+        def _unsub() -> None:
+            try:
+                self._video_chunk_listeners.remove(cb)
+            except ValueError:
+                pass
+
+        return _unsub
+
+    def subscribe_tab_state(self, cb: BrowserStateCallback) -> Callable[[], None]:
+        """Subscribe to live browser tab state updates (including seek/play/has_video)."""
+        self._tab_state_listeners.append(cb)
+
+        def _unsub() -> None:
+            try:
+                self._tab_state_listeners.remove(cb)
+            except ValueError:
+                pass
+
+        return _unsub
+
+    def get_ytm_tab(self, preferred_video_id: str = "") -> BrowserMediaState | None:
+        """Return the most relevant connected YouTube Music tab (strictly excluding regular YT)."""
+        ytm_tabs = [st for st in self._tabs.values() if st.site == "youtube_music"]
+        if not ytm_tabs:
+            return None
+        vid = (preferred_video_id or "").strip()
+
+        def _rank(st: BrowserMediaState) -> tuple[int, int, int, float]:
+            vid_match = 1 if (vid and st.video_id == vid) else 0
+            playing = 1 if st.is_playing else 0
+            has_vid = 1 if st.has_video else 0
+            return (vid_match, playing, has_vid, st.updated_at)
+
+        return max(ytm_tabs, key=_rank)
 
     @property
     def gmail_state(self) -> dict[str, Any] | None:
@@ -137,9 +200,11 @@ class BrowserBridgeServer:
         if self._running:
             return True
 
-        app = web.Application()
+        app = web.Application(client_max_size=_MAX_VIDEO_CHUNK_BYTES)
         app.router.add_get("/health", self._handle_health)
         app.router.add_get("/ws", self._handle_ws)
+        app.router.add_route("OPTIONS", "/ytm_video/chunk", self._handle_video_chunk_options)
+        app.router.add_post("/ytm_video/chunk", self._handle_video_chunk_post)
 
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
@@ -215,7 +280,7 @@ class BrowserBridgeServer:
         if not _is_allowed_origin(origin):
             return web.Response(status=403, text="Forbidden origin")
 
-        ws = web.WebSocketResponse(heartbeat=25.0)
+        ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=_MAX_VIDEO_CHUNK_BYTES)
         await ws.prepare(request)
 
         self._clients.add(ws)
@@ -224,9 +289,13 @@ class BrowserBridgeServer:
 
         try:
             await ws.send_json({"type": "hello", "service": "smart-widgets-music-bridge"})
+            if self._video_wallpaper_cfg is not None:
+                await ws.send_json({"type": "command", "action": "set_video_wallpaper_config", **self._video_wallpaper_cfg})
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
                     await self._handle_message(ws, msg.data)
+                elif msg.type == WSMsgType.BINARY:
+                    await self._handle_binary_frame(msg.data)
                 elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                     break
         except asyncio.CancelledError:
@@ -295,6 +364,26 @@ class BrowserBridgeServer:
 
             loop_status = _normalize_loop_status(data.get("loopStatus"))
 
+            try:
+                cur_ms = max(0, int(data.get("currentTimeMs", 0) or 0))
+            except (TypeError, ValueError):
+                cur_ms = 0
+            try:
+                dur_ms = max(0, int(data.get("durationMs", 0) or 0))
+            except (TypeError, ValueError):
+                dur_ms = 0
+            try:
+                rate = float(data.get("playbackRate", 1.0) or 1.0)
+                if rate <= 0.05 or rate > 4.0:
+                    rate = 1.0
+            except (TypeError, ValueError):
+                rate = 1.0
+            try:
+                vw = max(0, int(data.get("videoWidth", 0) or 0))
+                vh = max(0, int(data.get("videoHeight", 0) or 0))
+            except (TypeError, ValueError):
+                vw, vh = 0, 0
+
             state = BrowserMediaState(
                 tab_id=tid,
                 site="youtube_music" if str(data.get("site")) == "youtube_music" else "youtube",
@@ -310,6 +399,17 @@ class BrowserBridgeServer:
                 shuffle=shuffle,
                 loop_status=loop_status,
                 updated_at=time.monotonic(),
+                current_time_ms=cur_ms,
+                duration_ms=dur_ms,
+                playback_rate=rate,
+                video_width=vw,
+                video_height=vh,
+                has_video=bool(data.get("hasVideo", False)),
+                music_video_type=str(data.get("musicVideoType") or ""),
+                ytm_av_mode=str(data.get("ytmAvMode") or ""),
+                linked_video_id=str(data.get("linkedVideoId") or ""),
+                quality_label=str(data.get("qualityLabel") or ""),
+                mse_hooked=bool(data.get("mseHooked", False)),
             )
             self._tabs[tid] = state
             self._tab_owners[tid] = ws
@@ -389,13 +489,130 @@ class BrowserBridgeServer:
                 logger.debug("Failed requesting Gmail refresh from extension", exc_info=True)
         return sent_any
 
-    async def _emit_state(self) -> None:
-        if self._on_state_changed is None:
+    async def _handle_video_chunk_options(self, request: web.Request) -> web.Response:
+        origin = request.headers.get("Origin", "")
+        if not _is_allowed_video_chunk_origin(origin):
+            return web.Response(status=403, text="Forbidden origin")
+        headers = {
+            "Access-Control-Allow-Origin": origin or "*",
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Private-Network": "true",
+            "Access-Control-Max-Age": "600",
+        }
+        return web.Response(status=204, headers=headers)
+
+    async def _handle_video_chunk_post(self, request: web.Request) -> web.Response:
+        origin = request.headers.get("Origin", "")
+        if not _is_allowed_video_chunk_origin(origin):
+            return web.Response(status=403, text="Forbidden origin")
+        headers = {
+            "Access-Control-Allow-Origin": origin or "*",
+            "Access-Control-Allow-Private-Network": "true",
+        }
+        payload = await request.read()
+        if not payload or len(payload) > _MAX_VIDEO_CHUNK_BYTES:
+            return web.Response(status=400, text="Invalid chunk size", headers=headers)
+        q = request.query
+        try:
+            sb_id = int(q.get("sbId", "0") or 0)
+            seq = int(q.get("seq", "0") or 0)
+        except ValueError:
+            sb_id, seq = 0, 0
+        meta = {
+            "videoId": str(q.get("videoId", "") or "").strip(),
+            "mimeType": str(q.get("mime", "") or "").strip(),
+            "sbId": sb_id,
+            "seq": seq,
+            "isInit": str(q.get("isInit", "0")).strip() in ("1", "true", "True"),
+        }
+        await self._emit_video_chunk(meta, payload)
+        return web.Response(status=204, headers=headers)
+
+    async def _handle_binary_frame(self, raw: bytes) -> None:
+        if not raw or len(raw) < 8:
             return
+        try:
+            (hdr_len,) = struct.unpack(">I", raw[:4])
+            if hdr_len <= 0 or 4 + hdr_len >= len(raw):
+                return
+            meta = json.loads(raw[4 : 4 + hdr_len].decode("utf-8"))
+            if not isinstance(meta, dict) or meta.get("type") != "ytm_video_chunk":
+                return
+            chunk_bytes = raw[4 + hdr_len :]
+        except Exception:
+            return
+        if chunk_bytes:
+            await self._emit_video_chunk(meta, chunk_bytes)
+
+    async def _emit_video_chunk(self, meta: dict[str, Any], payload: bytes) -> None:
+        for cb in list(self._video_chunk_listeners):
+            try:
+                res = cb(meta, payload)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception:
+                logger.debug("Video chunk listener failed", exc_info=True)
+
+    async def broadcast_video_wallpaper_config(
+        self,
+        *,
+        enabled: bool,
+        target_height: int,
+        target_quality: str = "",
+    ) -> bool:
+        """Push storyboard-matched target resolution & stream toggle to all connected YTM tabs."""
+        cfg = {
+            "enabled": bool(enabled),
+            "targetHeight": max(144, min(2160, int(target_height))),
+            "targetQuality": str(target_quality or ""),
+        }
+        self._video_wallpaper_cfg = cfg
+        sent_any = False
+        msg = {"type": "command", "action": "set_video_wallpaper_config", **cfg}
+        for ws in list(self._clients):
+            if ws.closed:
+                continue
+            try:
+                await ws.send_json(msg)
+                sent_any = True
+            except Exception:
+                logger.debug("Failed broadcasting YTM video config to extension", exc_info=True)
+        return sent_any
+
+    async def request_ytm_video_replay(self, *, preferred_video_id: str = "") -> bool:
+        """Ask the active YouTube Music tab to replay its buffered init + video segments."""
+        ytm_tab = self.get_ytm_tab(preferred_video_id=preferred_video_id)
+        if ytm_tab is None:
+            return False
+        ws = self._tab_owners.get(ytm_tab.tab_id)
+        if ws is None or ws.closed:
+            return False
+        try:
+            await ws.send_json(
+                {
+                    "type": "command",
+                    "tabId": ytm_tab.tab_id,
+                    "action": "replay_ytm_video",
+                }
+            )
+            return True
+        except Exception:
+            return False
+
+    async def _emit_state(self) -> None:
         active = self.get_active_tab()
-        res = self._on_state_changed(active)
-        if asyncio.iscoroutine(res):
-            await res
+        if self._on_state_changed is not None:
+            res = self._on_state_changed(active)
+            if asyncio.iscoroutine(res):
+                await res
+        for cb in list(self._tab_state_listeners):
+            try:
+                res2 = cb(active)
+                if asyncio.iscoroutine(res2):
+                    await res2
+            except Exception:
+                logger.debug("Tab state listener failed", exc_info=True)
 
     async def send_command(
         self,

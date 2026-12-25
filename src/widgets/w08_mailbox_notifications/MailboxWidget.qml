@@ -13,9 +13,15 @@ Item {
     height: 340
 
     readonly property bool svcAvailable: (typeof MailboxService !== "undefined" && MailboxService !== null)
-    readonly property color accentColor: (typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                         ? ThemeTokens.accentColor
-                                         : "#e8c02e"
+    readonly property color accentColor: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptiveAccent !== undefined)
+                                         ? WidgetHost.adaptiveAccent
+                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                            ? ThemeTokens.accentColor
+                                            : "#e8c02e")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
 
     readonly property bool isCompact: svcAvailable ? Boolean(MailboxService.isCompact) : false
     readonly property bool readerOpen: svcAvailable ? Boolean(MailboxService.readerOpen) : false
@@ -150,7 +156,7 @@ Item {
 
                                         Text {
                                             text: modelData.label
-                                            color: (root.activeTab === modelData.key) ? "#FFFFFF" : "#CBD5E1"
+                                            color: (root.activeTab === modelData.key) ? root.textPrimary : root.textSecondary
                                             font.pixelSize: 9
                                             font.bold: true
                                             anchors.verticalCenter: parent.verticalCenter
@@ -207,7 +213,7 @@ Item {
 
                             Text {
                                 text: parent.parent.isBrowserBridge ? "Gmail" : "Sign in with Google (Gmail)"
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 9
                                 font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
@@ -343,7 +349,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: root.setupRequired ? "SETUP_REQUIRED" : "Inbox Clear"
-                                color: "#F8FAFC"
+                                color: root.textPrimary
                                 font.pixelSize: 13
                                 font.bold: true
                             }
@@ -358,7 +364,7 @@ Item {
                                       : (root.setupRequired
                                          ? "Reload the browser companion extension while signed into Gmail, or store IMAP credentials in KWallet."
                                          : "No unread messages right now.")
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 11
                             }
 
@@ -388,7 +394,7 @@ Item {
 
                                     Text {
                                         text: "Sign in with Google (Gmail)"
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 11
                                         font.bold: true
                                         anchors.verticalCenter: parent.verticalCenter
@@ -479,7 +485,7 @@ Item {
                                         Text {
                                             Layout.fillWidth: true
                                             text: modelData.sender || ""
-                                            color: "#F8FAFC"
+                                            color: root.textPrimary
                                             font.pixelSize: 12
                                             font.bold: Boolean(modelData.unread)
                                             elide: Text.ElideRight
@@ -487,7 +493,7 @@ Item {
 
                                         Text {
                                             text: modelData.relative_time || ""
-                                            color: "#94A3B8"
+                                            color: root.textMuted
                                             font.pixelSize: 10
                                         }
                                     }
@@ -495,7 +501,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.subject || ""
-                                        color: "#CBD5E1"
+                                        color: root.textSecondary
                                         font.pixelSize: 11
                                         elide: Text.ElideRight
                                     }
@@ -603,7 +609,7 @@ Item {
                                 text: root.focusDnd
                                       ? "Focus DND active - non-critical alerts archived silently"
                                       : "No recent desktop notifications"
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 11
                                 anchors.verticalCenter: parent.verticalCenter
                             }
@@ -653,7 +659,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: String((modelData.app_name || "App") + " - " + (modelData.summary || "")).replace(/[\r\n]+/g, " ")
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 10
                                         font.bold: true
                                         maximumLineCount: 1
@@ -663,7 +669,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: String(modelData.body || modelData.relative_time || "").replace(/[\r\n]+/g, " ")
-                                        color: "#94A3B8"
+                                        color: root.textMuted
                                         font.pixelSize: 9
                                         maximumLineCount: 1
                                         elide: Text.ElideRight
@@ -747,7 +753,7 @@ Item {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: String(root.totalUnread)
-                            color: "#FFFFFF"
+                            color: root.textPrimary
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -770,7 +776,7 @@ Item {
                             }
                             return root.setupRequired ? "SETUP_REQUIRED" : "Mailbox Clear"
                         }
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 13
                         font.bold: true
                         elide: Text.ElideRight
@@ -787,7 +793,7 @@ Item {
                             }
                             return root.setupRequired ? "Connect Gmail via extension" : "No unread messages"
                         }
-                        color: "#CBD5E1"
+                        color: root.textSecondary
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -909,7 +915,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: root.selectedMail.subject || "(No Subject)"
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             font.pixelSize: 13
                             font.bold: true
                             elide: Text.ElideRight
@@ -919,7 +925,7 @@ Item {
                             Layout.fillWidth: true
                             text: (root.selectedMail.sender || "") +
                                   (root.selectedMail.sender_email ? (" <" + root.selectedMail.sender_email + ">") : "")
-                            color: "#94A3B8"
+                            color: root.textMuted
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1188,7 +1194,7 @@ Item {
                                     Text {
                                         width: parent.width
                                         text: root.selectedMailImageCount + (root.selectedMailImageCount === 1 ? " image hidden for privacy" : " images hidden for privacy")
-                                        color: "#CBD5E1"
+                                        color: root.textSecondary
                                         font.pixelSize: 10
                                         font.bold: true
                                         wrapMode: Text.WordWrap
@@ -1211,7 +1217,7 @@ Item {
                                                 id: showImgLbl
                                                 anchors.centerIn: parent
                                                 text: "Display images"
-                                                color: "#F8FAFC"
+                                                color: root.textPrimary
                                                 font.pixelSize: 10
                                                 font.bold: true
                                             }
@@ -1242,7 +1248,7 @@ Item {
                                                 id: trustSenderLbl
                                                 anchors.centerIn: parent
                                                 text: "Always allow sender"
-                                                color: "#E2E8F0"
+                                                color: root.textSecondary
                                                 font.pixelSize: 10
                                                 font.bold: true
                                             }
@@ -1288,7 +1294,7 @@ Item {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.selectedMailSenderTrusted ? "Images authorized for sender" : "Images shown for this email"
-                                        color: "#94A3B8"
+                                        color: root.textMuted
                                         font.pixelSize: 9
                                         font.bold: true
                                     }
@@ -1307,7 +1313,7 @@ Item {
                                             id: trustToggleLbl
                                             anchors.centerIn: parent
                                             text: root.selectedMailSenderTrusted ? "Revoke auto-show" : "Always allow sender"
-                                            color: "#F8FAFC"
+                                            color: root.textPrimary
                                             font.pixelSize: 9
                                             font.bold: true
                                         }
@@ -1351,7 +1357,7 @@ Item {
                                             anchors.centerIn: parent
                                             visible: mailImg.status === Image.Loading
                                             text: "Loading image..."
-                                            color: "#94A3B8"
+                                            color: root.textMuted
                                             font.pixelSize: 10
                                         }
 
@@ -1392,7 +1398,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             placeholderText: "Quick reply..."
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             placeholderTextColor: "#94A3B8"
                             background: Item {}
                             onActiveFocusChanged: {

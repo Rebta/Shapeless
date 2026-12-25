@@ -47,7 +47,21 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-async def _run_headless_daemon(daemon: CoreDaemon) -> int:
+def _apply_disable_ai_override(daemon: CoreDaemon) -> None:
+    """Force integrated AI features off for the current session without modifying config.json."""
+    ai_cfg = daemon.config.get("ai_companion")
+    if not isinstance(ai_cfg, dict):
+        ai_cfg = {}
+        daemon.config["ai_companion"] = ai_cfg
+    ai_cfg["enabled"] = False
+    en_cfg = daemon.config.get("enabled_widgets")
+    if not isinstance(en_cfg, dict):
+        en_cfg = {}
+        daemon.config["enabled_widgets"] = en_cfg
+    en_cfg["07_ai_assistant"] = False
+
+
+async def _run_headless_daemon(daemon: CoreDaemon, *, disable_ai: bool = False) -> int:
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -56,6 +70,8 @@ async def _run_headless_daemon(daemon: CoreDaemon) -> int:
         except NotImplementedError:
             pass
 
+    if disable_ai:
+        _apply_disable_ai_override(daemon)
     daemon.discover_plugins()
     await daemon.start()
     logger.info(
@@ -69,7 +85,11 @@ async def _run_headless_daemon(daemon: CoreDaemon) -> int:
     return 0
 
 
-def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool = False) -> int:
+def _run_qt_shell(
+    open_settings_on_boot: bool = False,
+    open_setup_on_boot: bool = False,
+    disable_ai: bool = False,
+) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QGuiApplication, QIcon
 
@@ -92,6 +112,8 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
     app.setQuitOnLastWindowClosed(False)
 
     daemon = CoreDaemon()
+    if disable_ai:
+        _apply_disable_ai_override(daemon)
 
     from core.daemon.kwin_glass_client import KWinGlassClient
     from core.ui.EdgeHotspotWindow import EdgeHotspotWindow
@@ -99,6 +121,7 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
 
     kwin_glass = KWinGlassClient(app)
     kwin_glass.refresh_availability(try_autoload=True)
+    daemon._compositor_transparency_provider = kwin_glass.get_window_transparency_map
 
     preferred_monitor = str(
         daemon.config.get("appearance", {}).get("target_monitor", "")
@@ -177,13 +200,21 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
     spot_active_widget: dict[str, str] = {}
     screen_fullscreen_map: dict[str, bool] = {}
 
-    from widgets.w09_settings_hub.config_store import WIDGET_LABELS, WIDGET_METADATA, spot_key
+    from widgets.w09_settings_hub.config_store import (
+        WIDGET_LABELS,
+        WIDGET_METADATA,
+        is_ai_features_enabled,
+        spot_key,
+    )
 
+    ai_features_enabled: bool = is_ai_features_enabled(daemon.config)
     _WIDGET_ORDER: tuple[str, ...] = tuple(WIDGET_LABELS.keys())
 
     def _is_widget_enabled(wid: str) -> bool:
         if wid == "09_settings_hub":
             return True
+        if wid == "07_ai_assistant" and not ai_features_enabled:
+            return False
         return bool(enabled_widgets.get(wid, True))
 
     def _effective_anchor(wid: str) -> str:
@@ -292,10 +323,15 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
                 b_count = int(b.count) if b is not None else 0
                 b_urgent = bool(b.urgent) if b is not None else False
                 meta = WIDGET_METADATA.get(m_id, {})
+                m_plugin = daemon.plugins.get(m_id)
+                disp = str(
+                    meta.get("name")
+                    or (m_plugin.display_name if m_plugin is not None else WIDGET_LABELS.get(m_id, m_id))
+                )
                 slot_payload.append(
                     {
                         "widget_id": m_id,
-                        "display_name": str(meta.get("name", WIDGET_LABELS.get(m_id, m_id))),
+                        "display_name": disp,
                         "active": m_id == active_id,
                         "badge_count": b_count,
                         "has_pulse": (m_id != active_id) and (b_count > 0),
@@ -1271,10 +1307,20 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
         if not candidates:
             return
         if not _is_spot_grouped(screen_key, zone):
-            # Ungrouped spot: summon ALL widgets co-located here simultaneously!
+            # Ungrouped spot: summon any hidden/fading widgets co-located here without
+            # cancelling an active hide countdown on a widget the pointer just left.
             for cand_wid in candidates:
+                cw = windows.get(cand_wid)
+                if cw is not None and cw.isVisible() and not getattr(cw, "_hiding_after_fade", False):
+                    continue
                 _show_widget(cand_wid, pin=False, on_top=on_top)
             return
+        # Grouped spot: if any sibling is already open and not fading out, do not re-summon
+        # or cancel its fade-out timer when the pointer crosses an overhanging desktop hotspot.
+        for cand_wid in candidates:
+            cw = windows.get(cand_wid)
+            if cw is not None and cw.isVisible() and not getattr(cw, "_hiding_after_fade", False):
+                return
         skey = spot_key(screen_key, zone)
         if screen_key == "" and zone == "top_left":
             active_tl = daemon.slot_mutex.active_slot_id
@@ -1359,8 +1405,25 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
 
     def _on_toggle_widget_event(_topic: str, payload: dict[str, Any]) -> None:
         wid = str(payload.get("widget_id", "")).strip() if isinstance(payload, dict) else ""
-        if wid:
-            _toggle_widget_from_tray(wid)
+        if not wid:
+            return
+        source = str(payload.get("source", "")).strip() if isinstance(payload, dict) else ""
+        if source == "music_widget":
+            win = windows.get(wid)
+            if win is None or not _is_widget_enabled(wid):
+                return
+            if win.isVisible() and not getattr(win, "_hiding_after_fade", False):
+                pinned_widgets.discard(wid)
+                _cancel_hide(wid)
+                win.clear_morph()
+                win.hide()
+                _notify_visibility(wid, False)
+            else:
+                # Preserve transient hover auto-hide instead of force-pinning the cluster
+                inherit_pin = "06_music_player" in pinned_widgets
+                _show_widget(wid, pin=inherit_pin, on_top=not always_visible)
+            return
+        _toggle_widget_from_tray(wid)
 
     def _get_tray_widget_states() -> dict[str, dict[str, bool]]:
         out: dict[str, dict[str, bool]] = {}
@@ -1390,6 +1453,15 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
             if music_peek_active and not music_win._is_hovered:
                 _schedule_hide("06_music_player", delay_ms=3400)
             return
+        # Do not pop a compact music peek on top of an already-open grouped sibling (e.g. Storyboard)
+        music_group = _effective_slot_group("06_music_player")
+        if music_group:
+            for sib_id in _spot_members_for_group(music_group):
+                if sib_id == "06_music_player":
+                    continue
+                sib_win = windows.get(sib_id)
+                if sib_win is not None and sib_win.isVisible() and not getattr(sib_win, "_hiding_after_fade", False):
+                    return
 
         if music_peek_restore_timer is not None and music_peek_restore_timer.isActive():
             music_peek_restore_timer.stop()
@@ -1688,7 +1760,7 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
         _refresh_all_screen_fullscreen(payload)
 
     def _on_config_updated(_topic: str, payload: dict[str, Any]) -> None:
-        nonlocal glass_render_mode
+        nonlocal glass_render_mode, ai_features_enabled
         cfg = payload.get("config") if isinstance(payload, dict) else None
         if not isinstance(cfg, dict):
             return
@@ -1704,11 +1776,16 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
                 _apply_appearance_to_window(win, app_cfg)
             if music_fs_win is not None:
                 _apply_appearance_to_window(music_fs_win, app_cfg)
+        prev_ai_enabled = ai_features_enabled
+        ai_features_enabled = is_ai_features_enabled(cfg)
         en_cfg = cfg.get("enabled_widgets")
-        if isinstance(en_cfg, dict):
-            enabled_widgets.clear()
-            for k, v in en_cfg.items():
-                enabled_widgets[str(k)] = bool(v)
+        if isinstance(en_cfg, dict) or prev_ai_enabled != ai_features_enabled:
+            if isinstance(en_cfg, dict):
+                enabled_widgets.clear()
+                for k, v in en_cfg.items():
+                    enabled_widgets[str(k)] = bool(v)
+            if not ai_features_enabled:
+                enabled_widgets["07_ai_assistant"] = False
             _sync_disabled_slots()
             _sync_ungrouped_offsets()
             _sync_all_cluster_pagers()
@@ -1967,7 +2044,7 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
                     plugin.widget_id,
                     lambda _a, w=plugin.widget_id: _toggle_top_left_slot(w),
                 )
-                if always_visible and plugin.widget_id == active_tl:
+                if always_visible and plugin.widget_id == active_tl and _is_widget_enabled(plugin.widget_id):
                     win.show()
             elif plugin.anchor == "center_overlay":
                 daemon.keybinds.bind_callback(
@@ -1981,7 +2058,7 @@ def _run_qt_shell(open_settings_on_boot: bool = False, open_setup_on_boot: bool 
                     plugin.widget_id,
                     lambda _a, w=plugin.widget_id: _toggle_widget(w),
                 )
-                if always_visible:
+                if always_visible and _is_widget_enabled(plugin.widget_id):
                     win.show()
 
         # Sync dynamic cluster pagers, ungrouped side-by-side offsets, and multi-screen hotspots
@@ -2080,14 +2157,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--setup", action="store_true", help="Open the 6-step First-Run Setup Wizard"
     )
+    parser.add_argument(
+        "--no-ai",
+        action="store_true",
+        help="Disable integrated AI features for this session (zero AI footprint)",
+    )
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     args = parser.parse_args(argv)
 
     _configure_logging(args.verbose)
     if args.headless:
         daemon = CoreDaemon()
-        return asyncio.run(_run_headless_daemon(daemon))
-    return _run_qt_shell(open_settings_on_boot=args.open_settings, open_setup_on_boot=args.setup)
+        return asyncio.run(_run_headless_daemon(daemon, disable_ai=args.no_ai))
+    return _run_qt_shell(
+        open_settings_on_boot=args.open_settings,
+        open_setup_on_boot=args.setup,
+        disable_ai=args.no_ai,
+    )
 
 
 if __name__ == "__main__":

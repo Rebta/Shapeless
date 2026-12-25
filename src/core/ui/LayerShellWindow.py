@@ -106,6 +106,15 @@ def _load_wayland_bridge() -> ctypes.CDLL | None:
         if hasattr(lib, "sw_get_wl_surface_id"):
             lib.sw_get_wl_surface_id.argtypes = [ctypes.c_void_p]
             lib.sw_get_wl_surface_id.restype = ctypes.c_uint32
+
+        if hasattr(lib, "sw_set_opaque_region"):
+            lib.sw_set_opaque_region.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+            ]
+            lib.sw_set_opaque_region.restype = ctypes.c_int
         return lib
     except Exception:
         logger.debug("Could not load libsmart_wayland_bridge.so", exc_info=True)
@@ -203,6 +212,82 @@ def resolve_target_screen(preferred: str | None = None) -> QScreen | None:
         return primary
 
     return max(screens, key=lambda s: s.geometry().width() * s.geometry().height())
+
+
+def compute_effective_surface_luminance(
+    hex_color: str,
+    panel_tone: float = 0.0,
+    ui_style: str = "tactile_soft",
+    neuro_enabled: bool = True,
+) -> float:
+    """Return perceptual luma [0.0..1.0] of the effective panel surface color."""
+    c = QColor(str(hex_color or ""))
+    if not c.isValid():
+        c = QColor(43, 46, 53)
+    r, g, b = c.redF(), c.greenF(), c.blueF()
+    tone = max(-0.50, min(0.50, float(panel_tone or 0.0)))
+    style = str(ui_style or "tactile_soft").strip().lower()
+    if (neuro_enabled or style == "tactile_soft") and abs(tone) > 0.002:
+        if tone < 0.0:
+            t = min(0.50, -tone)
+            r = r + (0.03 - r) * t
+            g = g + (0.04 - g) * t
+            b = b + (0.07 - b) * t
+        else:
+            t = min(0.50, tone)
+            r = r + (0.92 - r) * t
+            g = g + (0.94 - g) * t
+            b = b + (0.97 - b) * t
+    return max(0.0, min(1.0, 0.299 * r + 0.587 * g + 0.114 * b))
+
+
+def is_light_surface_color(
+    hex_color: str,
+    panel_tone: float = 0.0,
+    ui_style: str = "tactile_soft",
+    neuro_enabled: bool = True,
+) -> bool:
+    """Return True when the effective surface color is light enough to require dark ink text/icons."""
+    return compute_effective_surface_luminance(
+        hex_color,
+        panel_tone=panel_tone,
+        ui_style=ui_style,
+        neuro_enabled=neuro_enabled,
+    ) >= 0.56
+
+
+def adapt_accent_for_light_mode(color: Any, *, target_max_luma: float = 0.38) -> QColor:
+    """Deepen bright/pastel accent colors for crisp contrast on light surfaces while keeping hue vivid.
+
+    Yellow/gold hues gently shift warmer toward amber-bronze so darkening never turns muddy olive.
+    Already-dark accents (luma <= target_max_luma) are returned untouched.
+    """
+    c = color if isinstance(color, QColor) else QColor(str(color or "#e8c02e"))
+    if not c.isValid():
+        c = QColor("#8b5d08")
+    luma = 0.299 * c.redF() + 0.587 * c.greenF() + 0.114 * c.blueF()
+    if luma <= target_max_luma:
+        return c
+    h, s, v, a = c.getHsvF()
+    if h >= 0.0 and s > 0.08:
+        h_deg = h * 360.0
+        # Shift yellow/chartreuse hues gently toward warm amber-gold so darkening stays rich, never muddy olive
+        if 38.0 <= h_deg <= 76.0:
+            t = 1.0 - abs(h_deg - 54.0) / 22.0
+            h_deg = max(28.0, h_deg - 12.0 * max(0.0, t))
+        h_norm = (h_deg % 360.0) / 360.0
+        s_new = min(1.0, max(s * 1.18, s + 0.12))
+        unit = QColor.fromHsvF(h_norm, s_new, 1.0, a)
+        unit_luma = 0.299 * unit.redF() + 0.587 * unit.greenF() + 0.114 * unit.blueF()
+        v_new = max(0.28, min(v, target_max_luma / max(unit_luma, 0.01)))
+        return QColor.fromHsvF(h_norm, s_new, v_new, a)
+    scale = target_max_luma / max(luma, 0.01)
+    return QColor.fromRgbF(
+        max(0.0, min(1.0, c.redF() * scale)),
+        max(0.0, min(1.0, c.greenF() * scale)),
+        max(0.0, min(1.0, c.blueF() * scale)),
+        a,
+    )
 
 
 class AppPathsContext(QObject):
@@ -330,6 +415,7 @@ class LayerShellWindow(QQuickView):
         self._target_screen: QScreen | None = target_screen or resolve_target_screen()
         self._is_compact: bool = False
         self._is_hovered: bool = False
+        self._keyboard_interactive: bool = self.anchor in ("center_overlay", "fullscreen_overlay")
         self._summoned_layer_top: bool = bool(summoned_layer_top)
         self._overlay_over_fullscreen: bool = False
         self._fullscreen_passthrough: bool = False
@@ -342,6 +428,7 @@ class LayerShellWindow(QQuickView):
         self._compositor_glass_enabled: bool = False
         self._last_glass_panel_state: dict[str, Any] = {}
         self._ui_style: str = "tactile_soft"
+        self._glass_light_mode: bool = False
         self._custom_theme_id: str = ""
         self._custom_panel_shader_url: str = ""
         self._custom_surface_shader_url: str = ""
@@ -448,6 +535,13 @@ class LayerShellWindow(QQuickView):
             self._wp_proxy = WallpaperProviderProxy(wallpaper_provider)
             engine.addImageProvider("wallpaper", self._wp_proxy)
 
+        self._theme_tokens = theme_tokens
+        if theme_tokens is not None and hasattr(theme_tokens, "paletteChanged"):
+            try:
+                theme_tokens.paletteChanged.connect(self.appearanceChanged.emit)
+            except Exception:
+                pass
+
         ctx = self.rootContext()
         ctx.setContextProperty("AppPaths", self._app_paths_ctx)
         ctx.setContextProperty("ThemeTokens", theme_tokens)
@@ -520,6 +614,9 @@ class LayerShellWindow(QQuickView):
 
     def hideEvent(self, event: Any) -> None:  # noqa: N802
         super().hideEvent(event)
+        # Reset hover state cleanly in Python only (never mutate Wayland LayerShell or override
+        # QQuickWindow.event() here, which can deadlock QSGRenderThread against the Python GIL).
+        self._is_hovered = False
         if self._kwin_glass_client is not None:
             self._kwin_glass_client.remove_window(self.widget_id)
 
@@ -911,6 +1008,7 @@ class LayerShellWindow(QQuickView):
         self._hiding_after_fade = False
         self._fade_anim.stop()
         if not self.isVisible():
+            self._is_hovered = False
             self._set_visual_opacity(0.0)
             self.show()
             self._sync_kwin_effects()
@@ -1077,6 +1175,7 @@ class LayerShellWindow(QQuickView):
         self._apply_input_mask()
         self.morphChanged.emit()
         if not self.isVisible():
+            self._is_hovered = False
             self.show()
         self._sync_kwin_effects()
         self.raise_()
@@ -1243,6 +1342,11 @@ class LayerShellWindow(QQuickView):
             if raw_style in self._STYLE_MODE_MAP and raw_style != self._ui_style:
                 self._ui_style = raw_style
                 changed = True
+        if "glass_light_mode" in params or "glassLightMode" in params:
+            raw_glm = bool(params.get("glass_light_mode", params.get("glassLightMode", self._glass_light_mode)))
+            if raw_glm != self._glass_light_mode:
+                self._glass_light_mode = raw_glm
+                changed = True
         if "neuro_edge_enabled" in params or "neuroEdgeEnabled" in params:
             raw_ne = bool(params.get("neuro_edge_enabled", params.get("neuroEdgeEnabled", self._neuro_edge_enabled)))
             if raw_ne != self._neuro_edge_enabled:
@@ -1300,6 +1404,7 @@ class LayerShellWindow(QQuickView):
         out["styleMode"] = self._get_style_mode()
         out["neuroEdgeEnabled"] = self._neuro_edge_enabled
         out["surfaceColorHex"] = self._surface_color_hex
+        out["isLightMode"] = self._get_is_light_mode()
         out["wallpaperShaderEnabled"] = self._wallpaper_shader_enabled
         out["overApp"] = self._over_app
         return out
@@ -1397,8 +1502,53 @@ class LayerShellWindow(QQuickView):
     def _get_custom_overlay_opacity(self) -> float:
         return float(self._custom_overlay_opacity)
 
+    def _get_glass_light_mode(self) -> bool:
+        return bool(self._glass_light_mode)
+
+    def _get_is_light_mode(self) -> bool:
+        if self._ui_style == "glassy":
+            if self._glass_light_mode or float(self._appearance.get("glassGain", 0.65)) > 1.05:
+                return True
+        return is_light_surface_color(
+            self._surface_color_hex,
+            panel_tone=float(self._appearance.get("neuroPanelTone", 0.0)),
+            ui_style=self._ui_style,
+            neuro_enabled=self._neuro_edge_enabled,
+        )
+
+    def _get_text_primary(self) -> QColor:
+        return QColor("#090E1A") if self._get_is_light_mode() else QColor("#F8FAFC")
+
+    def _get_text_secondary(self) -> QColor:
+        return QColor("#141C2B") if self._get_is_light_mode() else QColor("#CBD5E1")
+
+    def _get_text_muted(self) -> QColor:
+        return QColor("#263245") if self._get_is_light_mode() else QColor("#94A3B8")
+
+    def _get_divider_color(self) -> QColor:
+        return QColor(15, 23, 42, 36) if self._get_is_light_mode() else QColor(255, 255, 255, 36)
+
+    def _get_adaptive_accent(self) -> QColor:
+        base = QColor("#e8c02e")
+        if self._theme_tokens is not None and hasattr(self._theme_tokens, "accentColor"):
+            cand = self._theme_tokens.accentColor
+            if isinstance(cand, QColor) and cand.isValid():
+                base = cand
+        return adapt_accent_for_light_mode(base) if self._get_is_light_mode() else base
+
+    @Slot(QColor, result=QColor)
+    def adaptColorForLightMode(self, color: QColor) -> QColor:  # noqa: N802
+        return adapt_accent_for_light_mode(color) if self._get_is_light_mode() else QColor(color)
+
     uiStyle = Property(str, _get_ui_style, notify=appearanceChanged)
     styleMode = Property(int, _get_style_mode, notify=appearanceChanged)
+    glassLightMode = Property(bool, _get_glass_light_mode, notify=appearanceChanged)
+    isLightMode = Property(bool, _get_is_light_mode, notify=appearanceChanged)
+    textPrimary = Property(QColor, _get_text_primary, notify=appearanceChanged)
+    textSecondary = Property(QColor, _get_text_secondary, notify=appearanceChanged)
+    textMuted = Property(QColor, _get_text_muted, notify=appearanceChanged)
+    dividerColor = Property(QColor, _get_divider_color, notify=appearanceChanged)
+    adaptiveAccent = Property(QColor, _get_adaptive_accent, notify=appearanceChanged)
     neuroEdgeEnabled = Property(bool, _get_neuro_edge_enabled, notify=appearanceChanged)
     neuroEdgeIntensity = Property(float, _get_neuro_edge_intensity, notify=appearanceChanged)
     neuroPanelTone = Property(float, _get_neuro_panel_tone, notify=appearanceChanged)
@@ -1428,23 +1578,29 @@ class LayerShellWindow(QQuickView):
     @Slot(bool)
     def setKeyboardInteractive(self, interactive: bool) -> None:  # noqa: N802
         """Switch to KeyboardInteractivityOnDemand only when typing in AI/Mail/Settings."""
+        flag = bool(interactive)
+        if flag == self._keyboard_interactive:
+            return
+        self._keyboard_interactive = flag
         self.setProperty(
             "layerShellKeyboardInteractivity",
-            "on_demand" if interactive else "none",
+            "on_demand" if flag else "none",
         )
         if self._layer_shell_bound and _WAYLAND_BRIDGE is not None:
             ptr = qobject_cpp_ptr(self)
             if ptr is not None:
                 _WAYLAND_BRIDGE.sw_set_keyboard_interactivity(
-                    ptr, _KB_ON_DEMAND if interactive else _KB_NONE
+                    ptr, _KB_ON_DEMAND if flag else _KB_NONE
                 )
         if self.anchor != "center_overlay":
-            flags = self.flags()
-            if interactive:
+            old_flags = self.flags()
+            flags = old_flags
+            if flag:
                 flags &= ~Qt.WindowType.WindowDoesNotAcceptFocus
             else:
                 flags |= Qt.WindowType.WindowDoesNotAcceptFocus
-            self.setFlags(flags)
+            if flags != old_flags:
+                self.setFlags(flags)
 
     @property
     def fullscreen_passthrough(self) -> bool:

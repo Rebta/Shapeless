@@ -48,6 +48,7 @@ class KWinGlassClient(QObject):
         super().__init__(parent)
         self._available: bool = False
         self._plugin_version: str = ""
+        self._supports_window_transparency: bool = False
         self._last_payloads: dict[str, str] = {}
         self._watcher: Any = None
         self._init_service_watcher()
@@ -105,6 +106,8 @@ class KWinGlassClient(QObject):
     def _set_available(self, avail: bool, version: str) -> None:
         flag = bool(avail)
         self._plugin_version = str(version or "")
+        ver_parts = tuple(int(p) for p in self._plugin_version.split(".") if p.isdigit())
+        self._supports_window_transparency = bool(flag and ver_parts >= (1, 3, 0))
         if flag != self._available:
             self._available = flag
             if not flag:
@@ -215,6 +218,33 @@ class KWinGlassClient(QObject):
                     return parsed if isinstance(parsed, dict) else {}
         except Exception:
             logger.debug("Could not fetch KWin ShapelessGlass status", exc_info=True)
+        return {}
+
+    def get_window_transparency_map(self) -> dict[str, dict[str, Any]]:
+        """Query live Wayland surface opacity/blur/alpha ground truth from KWin (v1.3+)."""
+        if not self._available or not self._supports_window_transparency or _is_headless_env():
+            return {}
+        try:
+            from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+
+            bus = QDBusConnection.sessionBus()
+            if not bus.isConnected():
+                return {}
+            msg = QDBusMessage.createMethodCall(
+                KWIN_DBUS_SERVICE,
+                KWIN_GLASS_PATH,
+                KWIN_GLASS_IFACE,
+                "windowTransparencyJson",
+            )
+            reply = bus.call(msg, QDBus.CallMode.Block, 120)
+            if reply.type() == QDBusMessage.MessageType.ReplyMessage:
+                args = reply.arguments()
+                if args and isinstance(args[0], str) and args[0]:
+                    parsed = json.loads(args[0])
+                    if isinstance(parsed, dict):
+                        return {str(k): v for k, v in parsed.items() if isinstance(v, dict)}
+        except Exception:
+            logger.debug("Could not fetch KWin window transparency map", exc_info=True)
         return {}
 
     def push_window_glass(

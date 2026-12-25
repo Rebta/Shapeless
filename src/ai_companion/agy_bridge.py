@@ -170,6 +170,7 @@ class AgyBridge:
         max_history: int = 50,
     ) -> None:
         self._bus = bus
+        self._ai_config: AIConfig | None = config if isinstance(config, AIConfig) else None
         if isinstance(config, AIConfig):
             self._cli_config = config.agy_cli
         elif isinstance(config, AgyCliConfig):
@@ -201,6 +202,19 @@ class AgyBridge:
     def config(self) -> AgyCliConfig:
         """Return the active `AgyCliConfig`."""
         return self._cli_config
+
+    def apply_config(self, config: AIConfig | AgyCliConfig) -> None:
+        """Update active AI/CLI config without restarting the bridge."""
+        if isinstance(config, AIConfig):
+            self._ai_config = config
+            self._cli_config = config.agy_cli
+        elif isinstance(config, AgyCliConfig):
+            self._cli_config = config
+
+    def _cloud_allowed(self) -> bool:
+        if self._ai_config is None:
+            return True
+        return bool(self._ai_config.is_enabled and self._ai_config.cloud_offload_enabled)
 
     @property
     def jobs(self) -> dict[str, AgyJobRecord]:
@@ -326,7 +340,7 @@ class AgyBridge:
         timeout_s: float | None = None,
     ) -> dict[str, Any] | str | None:
         """Run background Memory Brain consolidation asynchronously via `agy -p` (0 VRAM/RAM)."""
-        if self._stopped or self._bus.dream_abort_event.is_set():
+        if self._stopped or self._bus.dream_abort_event.is_set() or not self._cloud_allowed():
             return None
 
         parts: list[str] = []
@@ -545,6 +559,29 @@ class AgyBridge:
     async def _on_tool_call_requested(self, event: ToolCallRequestedEvent) -> None:
         """Handle incoming `ToolCallRequestedEvent` by scheduling async execution."""
         if self._stopped or event.job_id in self._jobs:
+            return
+
+        if not self._cloud_allowed():
+            reason = (
+                "Integrated AI features are disabled."
+                if (self._ai_config is not None and not self._ai_config.is_enabled)
+                else "Cloud offload is disabled."
+            )
+            disabled_record = AgyJobRecord(
+                job_id=event.job_id,
+                tool_name=event.tool_name,
+                model_label=MODEL_LABELS.get(event.tool_name, "cloud"),
+                status="cancelled",
+                turn_id=event.turn_id,
+                summary=reason,
+            )
+            self._jobs[event.job_id] = disabled_record
+            await self._finalize_job(
+                disabled_record,
+                status="cancelled",
+                summary=reason,
+                elapsed_s=0.0,
+            )
             return
 
         if event.tool_name not in MODEL_LABELS:

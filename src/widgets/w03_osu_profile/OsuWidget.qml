@@ -15,11 +15,18 @@ Item {
     height: 360
 
     readonly property bool svcAvailable: (typeof OsuService !== "undefined" && OsuService !== null)
-    readonly property color accentColor: svcAvailable
-                                         ? OsuService.accentColor
-                                         : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
-                                            ? ThemeTokens.accentColor
-                                            : "#ff66aa")
+    readonly property bool isLightMode: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.isLightMode === true)
+    readonly property color rawAccentColor: svcAvailable
+                                            ? OsuService.accentColor
+                                            : ((typeof ThemeTokens !== "undefined" && ThemeTokens)
+                                               ? ThemeTokens.accentColor
+                                               : "#ff66aa")
+    readonly property color accentColor: (isLightMode && typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.adaptColorForLightMode)
+                                         ? WidgetHost.adaptColorForLightMode(rawAccentColor)
+                                         : rawAccentColor
+    readonly property color textPrimary: isLightMode ? "#090E1A" : "#F8FAFC"
+    readonly property color textSecondary: isLightMode ? "#141C2B" : "#CBD5E1"
+    readonly property color textMuted: isLightMode ? "#263245" : "#94A3B8"
     readonly property bool hasCustomHue: svcAvailable ? Boolean(OsuService.hasCustomHue) : false
     readonly property real innerRadiusScale: (typeof WidgetHost !== "undefined" && WidgetHost && WidgetHost.effectiveInnerRadiusScale !== undefined)
                                              ? Math.max(0.0, Math.min(1.5, Number(WidgetHost.effectiveInnerRadiusScale)))
@@ -172,6 +179,7 @@ Item {
     onRankHistoryChanged: rankSparkline.requestPaint()
     onRadarPointsChanged: skillsRadarCanvas.requestPaint()
     onLevelCurrentChanged: levelHexCanvas.requestPaint()
+    onIsLightModeChanged: repaintAllCanvases()
     onAccentColorChanged: repaintAllCanvases()
     onSetupRequiredChanged: {
         if (!setupRequired) {
@@ -242,7 +250,7 @@ Item {
         Text {
             anchors.centerIn: parent
             text: rImg.fallbackText
-            color: "#F8FAFC"
+            color: root.textPrimary
             font.pixelSize: 8
             font.bold: true
             visible: rImg.fallbackText.length > 0 && (rImg.imageSource.length === 0 || rawImg.status !== Image.Ready)
@@ -493,7 +501,7 @@ Item {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: "osu! API v2 Setup Required"
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 15
                         font.bold: true
                     }
@@ -501,7 +509,7 @@ Item {
                     Text {
                         width: parent.width
                         text: "Store client_id, client_secret & username in KWallet (smart-widgets:osu) via Settings."
-                        color: "#CBD5E1"
+                        color: root.textSecondary
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
@@ -578,7 +586,7 @@ Item {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
                                 text: root.username
-                                color: userClickArea.containsMouse ? root.accentColor : "#F8FAFC"
+                                color: userClickArea.containsMouse ? root.accentColor : root.textPrimary
                                 font.pixelSize: 17
                                 font.bold: true
                                 font.underline: userClickArea.containsMouse
@@ -624,7 +632,7 @@ Item {
                                 width: parent.width - 34
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.countryName.length > 0 ? root.countryName : root.countryCode
-                                color: countryClickArea.containsMouse ? "#FFFFFF" : "#E2E8F0"
+                                color: countryClickArea.containsMouse ? root.textPrimary : root.textSecondary
                                 font.pixelSize: 11
                                 font.underline: countryClickArea.containsMouse
                                 elide: Text.ElideRight
@@ -673,7 +681,7 @@ Item {
                                 width: parent.width - 34
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.teamName.length > 0 ? root.teamName : root.teamShortName
-                                color: teamClickArea.containsMouse ? "#FFFFFF" : "#CBD5E1"
+                                color: teamClickArea.containsMouse ? root.textPrimary : root.textSecondary
                                 font.pixelSize: 11
                                 font.bold: true
                                 font.underline: teamClickArea.containsMouse
@@ -731,7 +739,7 @@ Item {
                                         width: parent.width - 10
                                         horizontalAlignment: Text.AlignHCenter
                                         text: (modelData && modelData.name) ? String(modelData.name) : String(modelData)
-                                        color: "#FFFFFF"
+                                        color: root.textPrimary
                                         style: Text.Raised
                                         styleColor: Qt.rgba(0.0, 0.0, 0.0, 0.45)
                                         font.pixelSize: 9
@@ -778,7 +786,7 @@ Item {
                         x: 10
                         y: 7
                         text: "90-DAY RANK GRAPH"
-                        color: "#94A3B8"
+                        color: root.textMuted
                         font.pixelSize: 9
                         font.bold: true
                         font.letterSpacing: 0.4
@@ -869,8 +877,8 @@ Item {
 
                             // Glowing current-rank dot
                             ctx.beginPath()
-                            ctx.arc(lastX, lastY, 3.0, 0, Math.PI * 2)
-                            ctx.fillStyle = "#FFFFFF"
+                            ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2)
+                            ctx.fillStyle = root.isLightMode ? root.accentColor.toString() : "#FFFFFF"
                             ctx.fill()
                         }
                     }
@@ -898,7 +906,7 @@ Item {
                             x: 0
                             y: 0
                             text: "LEVEL XP"
-                            color: "#94A3B8"
+                            color: root.textMuted
                             font.pixelSize: 9
                             font.bold: true
                             font.letterSpacing: 0.4
@@ -908,7 +916,7 @@ Item {
                             anchors.right: parent.right
                             y: 0
                             text: root.levelProgress + "%"
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             font.pixelSize: 10
                             font.bold: true
                         }
@@ -937,7 +945,7 @@ Item {
                             y: 26
                             width: parent.width
                             text: "Play Time: " + root.playtimeText
-                            color: "#CBD5E1"
+                            color: root.textSecondary
                             font.pixelSize: 10
                             font.bold: true
                             elide: Text.ElideRight
@@ -983,7 +991,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: String(root.levelCurrent)
-                            color: "#FFFFFF"
+                            color: root.textPrimary
                             font.pixelSize: 11
                             font.bold: true
                         }
@@ -1028,7 +1036,7 @@ Item {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 23
                                     text: root.formatGradeCount(modelData.count)
-                                    color: "#F8FAFC"
+                                    color: root.textPrimary
                                     font.pixelSize: 10
                                     font.bold: true
                                 }
@@ -1089,14 +1097,16 @@ Item {
                                         else ctx.lineTo(gx, gy)
                                     }
                                     ctx.closePath()
-                                    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)"
+                                    ctx.strokeStyle = root.isLightMode ? "rgba(15, 23, 42, 0.22)" : "rgba(255, 255, 255, 0.16)"
                                     ctx.lineWidth = 1.0
                                     ctx.stroke()
                                 }
 
-                                // Axis spokes + large color-coded abbreviations + crisp white values
+                                // Axis spokes + large color-coded abbreviations + crisp ink values
                                 var shortLabels = ["STA", "TEN", "AGI", "ACC", "PRE", "REA"]
-                                var labelColors = ["#FB7185", "#F59E0B", "#38BDF8", "#4ADE80", "#C084FC", "#FACC15"]
+                                var labelColors = root.isLightMode
+                                                  ? ["#BE123C", "#B45309", "#0369A1", "#047857", "#7E22CE", "#A16207"]
+                                                  : ["#FB7185", "#F59E0B", "#38BDF8", "#4ADE80", "#C084FC", "#FACC15"]
                                 ctx.textBaseline = "middle"
 
                                 for (var i = 0; i < n; i++) {
@@ -1107,7 +1117,7 @@ Item {
                                     ctx.beginPath()
                                     ctx.moveTo(cx, cy)
                                     ctx.lineTo(cx + maxR * cosA, cy + maxR * sinA)
-                                    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)"
+                                    ctx.strokeStyle = root.isLightMode ? "rgba(15, 23, 42, 0.22)" : "rgba(255, 255, 255, 0.16)"
                                     ctx.stroke()
 
                                     var valStr = ""
@@ -1133,11 +1143,11 @@ Item {
                                         ctx.fillStyle = col
                                         ctx.fillText(abbr, startX, yPos)
                                         if (valStr.length > 0) {
-                                            ctx.fillStyle = "#F8FAFC"
+                                            ctx.fillStyle = root.textPrimary.toString()
                                             ctx.fillText(valStr, startX + abbrW + gapW, yPos)
                                         }
                                     } else {
-                                        // Left/Right vertices: stack colored abbreviation above crisp white number
+                                        // Left/Right vertices: stack colored abbreviation above crisp ink number
                                         var isRight = cosA > 0
                                         var xPos = cx + (maxR + 8) * cosA
                                         var yCenter = cy + (maxR + 6) * sinA
@@ -1149,7 +1159,7 @@ Item {
 
                                         if (valStr.length > 0) {
                                             ctx.font = "bold 10px sans-serif"
-                                            ctx.fillStyle = "#F8FAFC"
+                                            ctx.fillStyle = root.textPrimary.toString()
                                             ctx.fillText(valStr, xPos, yCenter + 7)
                                         }
                                     }
@@ -1226,7 +1236,7 @@ Item {
 
                                 Text {
                                     text: root.ppText
-                                    color: "#FFFFFF"
+                                    color: root.textPrimary
                                     font.pixelSize: 11
                                     font.bold: true
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1263,7 +1273,7 @@ Item {
                                     width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     text: "GLOBAL RANKING"
-                                    color: "#94A3B8"
+                                    color: root.textMuted
                                     font.pixelSize: 9
                                     font.bold: true
                                     font.letterSpacing: 0.5
@@ -1272,7 +1282,7 @@ Item {
                                     width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     text: root.globalRankText
-                                    color: "#FFFFFF"
+                                    color: root.textPrimary
                                     font.pixelSize: 22
                                     fontSizeMode: Text.Fit
                                     minimumPixelSize: 14
@@ -1295,7 +1305,7 @@ Item {
                                     width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     text: "COUNTRY RANKING"
-                                    color: "#94A3B8"
+                                    color: root.textMuted
                                     font.pixelSize: 9
                                     font.bold: true
                                     font.letterSpacing: 0.5
@@ -1350,7 +1360,7 @@ Item {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         text: modelData.label
-                                        color: "#94A3B8"
+                                        color: root.textMuted
                                         font.pixelSize: 9
                                         font.bold: true
                                         font.letterSpacing: 0.4
@@ -1359,7 +1369,7 @@ Item {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         text: modelData.value
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 14
                                         fontSizeMode: Text.Fit
                                         minimumPixelSize: 10
@@ -1436,7 +1446,7 @@ Item {
 
                     Text {
                         text: root.setupRequired ? "osu! Setup" : root.username
-                        color: "#F8FAFC"
+                        color: root.textPrimary
                         font.pixelSize: 15
                         font.bold: true
                         elide: Text.ElideRight
@@ -1456,7 +1466,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: root.countryCode
-                            color: "#FFFFFF"
+                            color: root.textPrimary
                             font.pixelSize: 9
                             font.bold: true
                         }
@@ -1474,7 +1484,7 @@ Item {
                             id: teamChipTxt
                             anchors.centerIn: parent
                             text: root.teamShortName
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             font.pixelSize: 8
                             font.bold: true
                         }
@@ -1484,7 +1494,7 @@ Item {
                 Text {
                     width: parent.width
                     text: root.ppText + "  |  " + root.accuracyText + "  |  BP " + root.bestPlayPpText
-                    color: "#E2E8F0"
+                    color: root.textSecondary
                     font.pixelSize: 11
                     elide: Text.ElideRight
                 }
@@ -1518,7 +1528,7 @@ Item {
                     width: parent.width
                     horizontalAlignment: Text.AlignRight
                     text: root.globalRankText
-                    color: "#FFFFFF"
+                    color: root.textPrimary
                     font.pixelSize: 16
                     fontSizeMode: Text.Fit
                     minimumPixelSize: 11
@@ -1612,7 +1622,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData.label
-                                    color: tabActive ? "#FFFFFF" : "#CBD5E1"
+                                    color: tabActive ? root.textPrimary : root.textSecondary
                                     font.pixelSize: 9
                                     font.bold: true
                                 }
@@ -1735,7 +1745,7 @@ Item {
                             y: 1
                             width: parent.width
                             text: String(modelData.title || "") + " [" + String(modelData.version || "") + "]"
-                            color: playLaunchArea.containsMouse ? "#FFFFFF" : "#F8FAFC"
+                            color: playLaunchArea.containsMouse ? root.textPrimary : root.textPrimary
                             font.pixelSize: 11
                             font.bold: true
                             elide: Text.ElideRight
@@ -1756,7 +1766,7 @@ Item {
 
                             Text {
                                 text: Number(modelData.mod_star_rating || modelData.difficulty_rating || 0).toFixed(2)
-                                color: "#E2E8F0"
+                                color: root.textSecondary
                                 font.pixelSize: 10
                                 anchors.verticalCenter: parent.verticalCenter
                             }
@@ -1766,7 +1776,7 @@ Item {
                                 text: Math.round(Number(modelData.pp || 0)) + "pp | "
                                       + Number(modelData.accuracy || 0).toFixed(1) + "%"
                                       + root.formatPlayMods(modelData.mods)
-                                color: "#CBD5E1"
+                                color: root.textSecondary
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1854,7 +1864,7 @@ Item {
                     text: root.setupRequired
                           ? "Configure osu! account to load plays"
                           : (root.playsTab === "recent" ? "No passed recent plays" : "No plays available")
-                    color: "#94A3B8"
+                    color: root.textMuted
                     font.pixelSize: 11
                 }
             }
@@ -1883,7 +1893,7 @@ Item {
                     anchors.centerIn: parent
                     visible: !bathbotStatsPane.hasPlay
                     text: root.setupRequired ? "Configure osu! account to inspect plays" : "No recent play available"
-                    color: "#94A3B8"
+                    color: root.textMuted
                     font.pixelSize: 11
                 }
 
@@ -1910,7 +1920,7 @@ Item {
 
                         Text {
                             text: String(bathbotStatsPane.play.player_username || root.username)
-                            color: "#F8FAFC"
+                            color: root.textPrimary
                             font.pixelSize: 11
                             font.bold: true
                             elide: Text.ElideRight
@@ -1947,7 +1957,7 @@ Item {
                                 variant: "button"
                                 hovered: prevPlayMa.containsMouse
                                 pressed: prevPlayMa.pressed
-                                Text { anchors.centerIn: parent; text: "<"; color: "#E2E8F0"; font.pixelSize: 10; font.bold: true }
+                                Text { anchors.centerIn: parent; text: "<"; color: root.textSecondary; font.pixelSize: 10; font.bold: true }
                                 MouseArea {
                                     id: prevPlayMa
                                     anchors.fill: parent
@@ -1960,7 +1970,7 @@ Item {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: (root.statsPlayIndex + 1) + "/" + root.statsPlayCount
-                                color: "#94A3B8"
+                                color: root.textMuted
                                 font.pixelSize: 9
                                 font.bold: true
                             }
@@ -1970,7 +1980,7 @@ Item {
                                 variant: "button"
                                 hovered: nextPlayMa.containsMouse
                                 pressed: nextPlayMa.pressed
-                                Text { anchors.centerIn: parent; text: ">"; color: "#E2E8F0"; font.pixelSize: 10; font.bold: true }
+                                Text { anchors.centerIn: parent; text: ">"; color: root.textSecondary; font.pixelSize: 10; font.bold: true }
                                 MouseArea {
                                     id: nextPlayMa
                                     anchors.fill: parent
@@ -2075,7 +2085,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: String(bathbotStatsPane.play.title || "Unknown Beatmap")
-                                    color: "#FFFFFF"
+                                    color: root.textPrimary
                                     font.pixelSize: 12
                                     font.bold: true
                                     elide: Text.ElideRight
@@ -2084,7 +2094,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: String(bathbotStatsPane.play.artist || "") + " [" + String(bathbotStatsPane.play.version || "") + "]"
-                                    color: "#CBD5E1"
+                                    color: root.textSecondary
                                     font.pixelSize: 9
                                     elide: Text.ElideRight
                                 }
@@ -2128,7 +2138,7 @@ Item {
                                             id: modsTxt
                                             anchors.centerIn: parent
                                             text: "+" + (bathbotStatsPane.play.mods ? bathbotStatsPane.play.mods.join("") : "")
-                                            color: "#FFFFFF"
+                                            color: root.textPrimary
                                             font.pixelSize: 9
                                             font.bold: true
                                         }
@@ -2143,7 +2153,7 @@ Item {
 
                                     Text {
                                         text: root.formatScoreNumber(bathbotStatsPane.play.score)
-                                        color: "#FFFFFF"
+                                        color: root.textPrimary
                                         font.pixelSize: 19
                                         font.bold: true
                                         font.family: "monospace"
@@ -2160,7 +2170,7 @@ Item {
                                             id: stdLbl
                                             anchors.centerIn: parent
                                             text: "LAZER"
-                                            color: "#94A3B8"
+                                            color: root.textMuted
                                             font.pixelSize: 7
                                             font.bold: true
                                         }
@@ -2190,7 +2200,7 @@ Item {
 
                                 Text {
                                     text: bathbotStatsPane.earnedPp.toFixed(1) + " pp"
-                                    color: "#FFFFFF"
+                                    color: root.textPrimary
                                     font.pixelSize: 14
                                     font.bold: true
                                 }
@@ -2209,14 +2219,14 @@ Item {
                                 Text {
                                     text: Number(bathbotStatsPane.play.max_combo || 0) + "x"
                                           + (bathbotStatsPane.bmCombo > 0 ? ("/" + bathbotStatsPane.bmCombo + "x") : "")
-                                    color: "#CBD5E1"
+                                    color: root.textSecondary
                                     font.pixelSize: 9
                                     font.bold: true
                                 }
 
                                 Text {
                                     text: Number(bathbotStatsPane.play.accuracy || 0).toFixed(2) + "%"
-                                    color: "#F8FAFC"
+                                    color: root.textPrimary
                                     font.pixelSize: 11
                                     font.bold: true
                                 }
@@ -2289,7 +2299,7 @@ Item {
                                                 width: parent.width
                                                 horizontalAlignment: Text.AlignHCenter
                                                 text: modelData.val
-                                                color: "#F8FAFC"
+                                                color: root.textPrimary
                                                 font.pixelSize: 10
                                                 fontSizeMode: Text.Fit
                                                 minimumPixelSize: 7
@@ -2338,7 +2348,7 @@ Item {
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: modelData.val
-                                        color: "#F8FAFC"
+                                        color: root.textPrimary
                                         font.pixelSize: 12
                                         font.bold: true
                                     }

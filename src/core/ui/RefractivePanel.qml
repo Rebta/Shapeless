@@ -37,7 +37,8 @@ Item {
     property bool isCompact: false
     property real cornerRadius: isCompact ? hostReal("compactRadiusPx", 15.0) : hostReal("wallpaperRadiusPx", 25.0)
     property real mitosisProgress: 0.0   // 0.0 = merged, 1.0 = split across 16px gap
-    property color glassTint: Qt.rgba(0.08, 0.09, 0.14, 0.22)
+    readonly property bool isLightMode: root.hasHost && WidgetHost.isLightMode === true
+    property color glassTint: isLightMode ? Qt.rgba(0.96, 0.98, 1.0, 0.08) : Qt.rgba(0.08, 0.09, 0.14, 0.22)
 
     // Panel geometry in surface-local pixels (rect2/rect3 width <= 0 disables child)
     property rect primaryRect: Qt.rect(0, 0, width, height)
@@ -661,6 +662,7 @@ Item {
             if (item && item.hasOwnProperty("cornerRadius")) item.cornerRadius = Qt.binding(function() { return root.cornerRadius })
             if (item && item.hasOwnProperty("accentColor")) {
                 item.accentColor = Qt.binding(function() {
+                    if (root.hasHost && WidgetHost.adaptiveAccent !== undefined) return WidgetHost.adaptiveAccent
                     return (typeof ThemeTokens !== "undefined" && ThemeTokens) ? ThemeTokens.accentColor : "#e8c02e"
                 })
             }

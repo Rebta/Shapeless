@@ -240,6 +240,9 @@ function collectAndBroadcast() {
         if (win.skipTaskbar && !winFs) {
             continue;
         }
+        var winOpacity = (typeof win.opacity === "number" && !isNaN(win.opacity))
+            ? Math.round(win.opacity * 1000) / 1000
+            : 1.0;
         rects.push({
             id: winId,
             x: Math.round(g.x),
@@ -247,6 +250,11 @@ function collectAndBroadcast() {
             w: Math.round(g.width),
             h: Math.round(g.height),
             fullscreen: winFs,
+            opacity: winOpacity,
+            resource_class: String(win.resourceClass || ""),
+            resource_name: String(win.resourceName || ""),
+            desktop_file: String(win.desktopFileName || ""),
+            pid: Number(win.pid || 0),
             app: String(win.resourceClass || win.caption || "")
         });
     }
@@ -308,6 +316,12 @@ function attachWindow(win) {
     }
     if (win.captionChanged) {
         win.captionChanged.connect(collectAndBroadcast);
+    }
+    if (win.opacityChanged) {
+        win.opacityChanged.connect(collectAndBroadcast);
+    }
+    if (win.windowClassChanged) {
+        win.windowClassChanged.connect(collectAndBroadcast);
     }
 }
 
